@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <div id="app">
@@ -631,17 +631,14 @@
   </div>
 
   <!-- ===================== MODAL: LOJA FECHADA ===================== -->
-  <div class="closed-modal-overlay" id="closed-modal" style="display:none">
+  <div class="closed-modal-overlay" id="closed-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="closed-modal-title" aria-describedby="closed-modal-text">
     <div class="closed-modal-box">
+      <button type="button" class="closed-modal-close" aria-label="Fechar aviso" onclick="cancelClosedCheckout()">×</button>
       <div class="closed-modal-icon"><i class="fas fa-store-slash"></i></div>
       <h3 class="closed-modal-title" id="closed-modal-title">Loja fechada no momento</h3>
-      <p class="closed-modal-text" id="closed-modal-text">Seu pedido pode ser montado e enviado, mas o atendimento será feito no próximo horário de funcionamento.</p>
+      <p class="closed-modal-text" id="closed-modal-text">No momento não estamos aceitando pedidos. Volte durante nosso horário de funcionamento.</p>
       <p class="closed-modal-note" id="closed-modal-note" style="display:none"></p>
       <p class="closed-modal-hours" id="closed-modal-hours"><i class="fas fa-clock"></i> Quinta a domingo, 17:30 às 23:00</p>
-      <div class="closed-modal-btns">
-        <button class="btn-secondary" onclick="cancelClosedCheckout()">Cancelar</button>
-        <button class="btn-primary" id="closed-modal-confirm-btn" onclick="confirmClosedCheckout()">Enviar mesmo assim</button>
-      </div>
     </div>
   </div>
 
@@ -651,6 +648,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=6"></script>
-<script src="script.js?v=23"></script>
+<script src="script.js?v=24"></script>
 </body>
 </html>
