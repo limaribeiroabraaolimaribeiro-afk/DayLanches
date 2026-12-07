@@ -2405,6 +2405,7 @@ a { text-decoration: none; color: inherit; }
   animation: fadeIn .2s ease;
 }
 .closed-modal-box {
+  position: relative;
   background: var(--white);
   border-radius: var(--radius-lg);
   padding: 28px 20px 24px;
@@ -2431,9 +2432,14 @@ a { text-decoration: none; color: inherit; }
   border-radius: 8px; padding: 8px 14px;
   display: flex; align-items: center; gap: 6px;
 }
-.closed-modal-btns { display: flex; gap: 10px; width: 100%; margin-top: 6px; }
-.closed-modal-btns .btn-secondary { flex: 1; }
-.closed-modal-btns .btn-primary   { flex: 2; }
+.closed-modal-close {
+  position: absolute; top: 8px; right: 8px;
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--text); font-size: 1.5rem; cursor: pointer;
+}
+.closed-modal-close:hover { background: rgba(128,128,128,.12); }
+.closed-modal-close:focus-visible { outline: 2px solid var(--primary-dark); outline-offset: 2px; }
 
 /* ═══════════════════════════════════════════
    BOTÕES DE COMPARTILHAMENTO FLUTUANTES
