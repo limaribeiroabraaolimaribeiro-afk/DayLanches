@@ -638,6 +638,7 @@ function getSb() {
 async function saveOrderToSupabase(orderData) {
   const sb = getSb();
   if (!sb) throw new Error('Supabase não disponível');
+  if (await blockIfStoreClosed()) throw new Error('Loja fechada ou horário indisponível');
   const { error } = await sb.from('orders').insert(orderData);
   if (error) throw error;
 }
@@ -942,14 +943,14 @@ function requestGeoLocation() {
   );
 }
 
-/* Revalida store_settings direto no banco (não confia no storeConfig em
-   memória, que pode ser de antes da Dayane fechar a loja) — usado só nos
-   pontos que efetivamente criam o pedido, pra uma aba antiga não conseguir
-   finalizar depois de um fechamento manual. */
-async function blockIfManuallyClosed() {
-  await loadStoreConfig();
+/* Revalida o horário e fechamentos direto no banco antes de avançar ou criar pedidos. Falha de consulta bloqueia o checkout. */
+async function blockIfStoreClosed() {
+  if (!await loadStoreConfig()) {
+    showToast('Não foi possível verificar o horário da loja. Tente novamente.');
+    return true;
+  }
   const status = getStoreStatus();
-  if (status.manualClosed) {
+  if (!status.isOpen) {
     showClosedModal(status);
     return true;
   }
@@ -960,7 +961,7 @@ async function blockIfManuallyClosed() {
 async function handleOnlinePayment(method) {
   if (!validateCartFulfillment()) return;
   if (state.submittingOrder) return; // trava lógica — clique/toque repetido é ignorado
-  if (await blockIfManuallyClosed()) return;
+  if (await blockIfStoreClosed()) return;
 
   if (state.deliveryType === 'delivery' && !isStoreLocationConfigured()) {
     showToast('Localização da loja não configurada. Entre em contato com a loja.');
@@ -1083,7 +1084,8 @@ async function handleOnlinePayment(method) {
   }
 }
 
-function handleCashPayment() {
+async function handleCashPayment() {
+  if (await blockIfStoreClosed()) return;
   if (!validateCartFulfillment()) return;
   if (state.deliveryType === 'delivery' && !state.geo.lat) {
     showToast('Para entrega, use o botão de localização antes de continuar.');
@@ -1118,7 +1120,8 @@ async function confirmCashPayment() {
   if (ok) navigateTo('confirmation');
 }
 
-function openPixPage() {
+async function openPixPage() {
+  if (await blockIfStoreClosed()) return;
   const keyEl = el('pix-key-display');
   if (keyEl) keyEl.textContent = PIX_KEY;
   const page = el('pix-page');
@@ -1600,7 +1603,7 @@ function handleSearch(val) {
 /* ──────────────────────────────────────────
    8. CHECKOUT — ENTREGA
 ────────────────────────────────────────── */
-function goToCheckout() {
+async function goToCheckout() {
   syncDeliveryModeForCart();
   if (getLocalOnlyCartItems().length) {
     showToast('Itens somente no local: a retirada será selecionada automaticamente.');
@@ -1609,11 +1612,7 @@ function goToCheckout() {
     showToast('Adicione produtos ao carrinho primeiro');
     return;
   }
-  const status = getStoreStatus();
-  if (!status.isOpen) {
-    showClosedModal(status);
-    return;
-  }
+  if (await blockIfStoreClosed()) return;
   closeCart();
   navigateTo('delivery');
 }
@@ -1702,7 +1701,8 @@ function formatPhone(input) {
   if (err) err.style.display = 'none';
 }
 
-function goToPayment() {
+async function goToPayment() {
+  if (await blockIfStoreClosed()) return;
   if (!validateCartFulfillment()) return;
   const name      = document.getElementById('f-name').value.trim();
   const phoneInput = document.getElementById('f-phone');
@@ -1854,7 +1854,7 @@ function updateConfirmationPage() {
 async function sendWhatsApp() {
   if (!validateCartFulfillment()) return false;
   if (state.submittingOrder) return false; // trava lógica — clique/toque repetido é ignorado
-  if (await blockIfManuallyClosed()) return false;
+  if (await blockIfStoreClosed()) return false;
   if (state.deliveryType === 'delivery' && state.geo.deliveryOutOfRange) {
     showToast(DELIVERY_OUT_OF_RANGE_MESSAGE);
     return false;
@@ -3317,11 +3317,13 @@ function groupScheduleRows(weekMap) {
 async function loadStoreConfig() {
   try {
     const sb = getSb();
-    if (!sb) { storeConfig = {}; return; }
+    if (!sb) { storeConfig = {}; return false; }
     const { data, error } = await sb.from('store_settings').select('*').eq('id', 'store').single();
     storeConfig = (!error && data) ? data : {};
+    return !!(!error && data);
   } catch (e) {
     storeConfig = {};
+    return false;
   }
 }
 
@@ -3446,51 +3448,35 @@ function closeMenu() {
 /* ──────────────────────────────────────────
    MODAL: LOJA FECHADA
 ────────────────────────────────────────── */
-/* Preenche e mostra o modal de loja fechada. Fechamento manual (Dayane
-   fechou a loja hoje) é bloqueio rígido — sem opção de "enviar mesmo
-   assim" — diferente do fechamento por horário normal, que deixa o
-   cliente continuar pro próximo atendimento (comportamento já existente,
-   inalterado). */
+/* Qualquer fechamento impede novos pedidos. O modal apenas informa. */
 function showClosedModal(status) {
   const modal = el('closed-modal');
   if (!modal) return;
-
-  const title    = el('closed-modal-title');
-  const text     = el('closed-modal-text');
-  const note     = el('closed-modal-note');
-  const hours    = el('closed-modal-hours');
-  const confirmBtn = el('closed-modal-confirm-btn');
-
-  if (status?.manualClosed) {
-    if (title) title.textContent = 'Loja fechada hoje';
-    if (text)  text.textContent  = 'A loja está fechada hoje.';
-    if (note) {
-      note.textContent = status.manualClosedMessage || MANUAL_CLOSED_DEFAULT_MESSAGE;
-      note.style.display = '';
-    }
-    if (hours) hours.style.display = 'none';
-    if (confirmBtn) confirmBtn.style.display = 'none';
-  } else {
-    if (title) title.textContent = 'Loja fechada no momento';
-    if (text)  text.textContent  = 'Seu pedido pode ser montado e enviado, mas o atendimento será feito no próximo horário de funcionamento.';
-    if (note) note.style.display = 'none';
-    if (hours) hours.style.display = '';
-    if (confirmBtn) confirmBtn.style.display = '';
+  const title = el('closed-modal-title');
+  const text = el('closed-modal-text');
+  const note = el('closed-modal-note');
+  const hours = el('closed-modal-hours');
+  if (title) title.textContent = status?.manualClosed ? 'Loja fechada hoje' : 'Loja fechada no momento';
+  if (text) text.textContent = 'No momento não estamos aceitando pedidos. Volte durante nosso horário de funcionamento.';
+  if (note) {
+    note.textContent = status?.manualClosed ? (status.manualClosedMessage || MANUAL_CLOSED_DEFAULT_MESSAGE) : '';
+    note.style.display = status?.manualClosed ? '' : 'none';
   }
-
+  if (hours) {
+    hours.style.display = status?.manualClosed ? 'none' : '';
+    if (!status?.manualClosed) {
+      const summary = status?.manualOpen && status.manualOpenPhase === 'before'
+        ? 'Hoje, ' + status.manualOpenTime
+        : groupScheduleRows(status?.weekMap || getWeekMap()).filter(r => r.open).map(r => r.label + ' das ' + r.timeLabel.replace(' – ', ' às ')).join('; ');
+      hours.textContent = summary || 'Consulte nossos horários.';
+    }
+  }
   modal.style.display = 'flex';
+  modal.querySelector('button')?.focus();
 }
 
-function confirmClosedCheckout() {
-  /* Reforço: se a loja foi fechada manualmente (ou nesse meio-tempo), nunca
-     deixa passar mesmo que o botão "enviar mesmo assim" apareça por algum
-     estado antigo do modal. */
-  if (getStoreStatus().manualClosed) return;
-  const modal = el('closed-modal');
-  if (modal) modal.style.display = 'none';
-  closeCart();
-  navigateTo('delivery');
-}
+/* Compatibilidade com HTML antigo em cache: nunca libera o checkout. */
+function confirmClosedCheckout() { cancelClosedCheckout(); }
 
 function cancelClosedCheckout() {
   const modal = el('closed-modal');
