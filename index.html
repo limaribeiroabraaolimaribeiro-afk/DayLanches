@@ -9,6 +9,26 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
   <link rel="stylesheet" href="style.css?v=24">
+  <!-- Tema visual sazonal: ativado apenas até o fim de 25/12 em Brasília. -->
+  <script>
+(function () {
+  const root = document.documentElement;
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  function syncChristmasTheme() {
+    const parts = formatter.formatToParts(new Date());
+    const get = type => parts.find(p => p.type === type).value;
+    const date = get('year') + '-' + get('month') + '-' + get('day');
+    root.classList.toggle('day-christmas', date >= '2026-12-08' && date < '2026-12-26');
+  }
+  syncChristmasTheme();
+  setInterval(syncChristmasTheme, 1000);
+  document.addEventListener('visibilitychange', syncChristmasTheme);
+  window.addEventListener('pageshow', syncChristmasTheme);
+})();
+  </script>
+  <link rel="stylesheet" href="christmas-2026.css?v=1">
 </head>
 <body>
 <div id="app">
