@@ -12,6 +12,38 @@ const path = require('path');
 
 const MENU = `Olá! Seja bem-vindo ao Day Lanches 🍔\n\nDigite uma opção:\n\n1 - Ver cardápio\n2 - Acompanhar meu pedido\n3 - Horário de atendimento\n4 - Formas de pagamento\n5 - Falar com atendente`;
 
+function saoPauloDateISO(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = type => parts.find(p => p.type === type).value;
+  return part('year') + '-' + part('month') + '-' + part('day');
+}
+
+function isChristmas2026(now = new Date()) {
+  const date = saoPauloDateISO(now);
+  return date >= '2026-12-08' && date < '2026-12-26';
+}
+
+function welcomeMessage(now) {
+  if (!isChristmas2026(now)) return MENU;
+  return `🎄 Olá! Seja bem-vindo ao *Day Lanches!* 🍔\n\nDesejamos a você e sua família um Feliz Natal!\n\nComo podemos ajudar você hoje?\n\n1 - Ver cardápio\n2 - Acompanhar meu pedido\n3 - Horário de atendimento\n4 - Formas de pagamento\n5 - Falar com atendente`;
+}
+
+function businessHoursMessage(cfg, now) {
+  const date = saoPauloDateISO(now);
+  if (date >= '2026-12-08' && date <= '2027-01-05') {
+    const title = isChristmas2026(now) ? '🎄 *Horário especial de Natal e fim de ano*' : '*Horário especial de fim de ano*';
+    const rows = [];
+    if (date === '2026-12-08') rows.push('08/12: fechado.');
+    if (date <= '2026-12-30') rows.push('09 a 30/12: aberto todos os dias, das 18h às 23h.');
+    rows.push('31/12 a 05/01: fechado para recesso.', 'Retornamos em 06/01/2027, no horário normal.');
+    return title + '\n\n' + rows.join('\n') + '\n\nConsulte o funcionamento atualizado no site:\nhttps://www.daylanches.com.br';
+  }
+  const hours = cfg.botBusinessHours || 'Quarta a domingo, das 17h30 às 23h';
+  return `Nosso horário de atendimento é:\n${hours}.`;
+}
+
 class ChatBotService extends EventEmitter {
   /**
    * @param {string} sessionsFile  - caminho para bot-sessions.json em disco
@@ -124,7 +156,7 @@ class ChatBotService extends EventEmitter {
         awaiting_order_number: false,
       });
       this._log(`Menu inicial enviado para ${phone}.`, 'success');
-      return { jid: from, text: MENU };
+      return { jid: from, text: welcomeMessage(now) };
     }
 
     /* Cada opcao valida substitui a anterior, inclusive enquanto aguarda
@@ -153,8 +185,7 @@ class ChatBotService extends EventEmitter {
         break;
 
       case '3': {
-        const hours = cfg.botBusinessHours || 'Quarta a domingo, das 17h30 às 23h';
-        reply = `Nosso horário de atendimento é:\n${hours}.`;
+        reply = businessHoursMessage(cfg, now);
         break;
       }
 
