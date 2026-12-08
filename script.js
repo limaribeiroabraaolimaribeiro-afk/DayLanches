@@ -962,6 +962,7 @@ async function handleOnlinePayment(method) {
   if (!validateCartFulfillment()) return;
   if (state.submittingOrder) return; // trava lógica — clique/toque repetido é ignorado
   if (await blockIfStoreClosed()) return;
+  if (!validateFreightQuote()) return;
 
   if (state.deliveryType === 'delivery' && !isStoreLocationConfigured()) {
     showToast('Localização da loja não configurada. Entre em contato com a loja.');
@@ -1086,6 +1087,7 @@ async function handleOnlinePayment(method) {
 
 async function handleCashPayment() {
   if (await blockIfStoreClosed()) return;
+  if (!validateFreightQuote()) return;
   if (!validateCartFulfillment()) return;
   if (state.deliveryType === 'delivery' && !state.geo.lat) {
     showToast('Para entrega, use o botão de localização antes de continuar.');
@@ -1122,6 +1124,7 @@ async function confirmCashPayment() {
 
 async function openPixPage() {
   if (await blockIfStoreClosed()) return;
+  if (!validateFreightQuote()) return;
   const keyEl = el('pix-key-display');
   if (keyEl) keyEl.textContent = PIX_KEY;
   const page = el('pix-page');
@@ -1259,16 +1262,32 @@ function getDeliveryFee() {
   return calculateDeliveryFeeByKm();
 }
 
-function feeDisplay() {
-  if (state.deliveryType === 'pickup') return 'Grátis';
-  if (state.geo.deliveryOutOfRange) return DELIVERY_OUT_OF_RANGE_MESSAGE;
-  const fee = getDeliveryFee();
-  if (state.geo.distanceKm != null) {
-    return fee > 0
-      ? `R$ ${fmt(fee)} (${state.geo.distanceKm.toFixed(1).replace('.', ',')} km)`
-      : 'Grátis';
+/* Zero antes da localização é apenas um valor provisório, nunca frete grátis. */
+function getFreightQuote() {
+  if (state.deliveryType === 'pickup') return { confirmed: true, amount: 0, label: 'Retirada sem taxa' };
+  if (!state.geo.lat || !state.geo.lon || !isStoreLocationConfigured()) {
+    return { confirmed: false, amount: 0, label: 'A calcular' };
   }
-  return fee > 0 ? `R$ ${fmt(fee)}` : 'Grátis';
+  const amount = getDeliveryFee();
+  if (state.geo.deliveryOutOfRange) return { confirmed: false, amount: 0, label: 'Consultar pelo WhatsApp' };
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(state.geo.distanceKm)) {
+    return { confirmed: false, amount: 0, label: 'A calcular' };
+  }
+  return { confirmed: true, amount, label: `R$ ${fmt(amount)} (${state.geo.distanceKm.toFixed(1).replace('.', ',')} km)` };
+}
+
+function feeDisplay() {
+  return getFreightQuote().label;
+}
+
+/* Não deixar uma entrega avançar com frete provisório de zero reais. */
+function validateFreightQuote() {
+  const quote = getFreightQuote();
+  if (quote.confirmed) return true;
+  showToast(state.geo.deliveryOutOfRange && state.geo.lat && state.geo.lon && isStoreLocationConfigured()
+    ? DELIVERY_OUT_OF_RANGE_MESSAGE
+    : 'Informe sua localização para calcular a taxa de entrega antes de continuar.');
+  return false;
 }
 
 function getTotal() {
@@ -1412,14 +1431,22 @@ function renderCartItems() {
     `;
   }).join('');
 
-  const sub   = getSubtotal();
-  const fee   = getDeliveryFee();
-  const total = getTotal();
-
-  document.getElementById('cart-sub').textContent   = `R$ ${fmt(sub)}`;
+  const sub = getSubtotal();
+  const quote = getFreightQuote();
+  const total = Math.max(0, sub - state.discount + quote.amount);
+  document.getElementById('cart-sub').textContent = `R$ ${fmt(sub)}`;
   document.getElementById('cart-total').textContent = `R$ ${fmt(total)}`;
-  const feeTxt = document.getElementById('cart-fee-txt');
-  if (feeTxt) feeTxt.textContent = feeDisplay();
+  const feeTxt = el('cart-fee-txt');
+  const totalLabel = el('cart-total-label');
+  const freightNote = el('cart-freight-note');
+  if (feeTxt) feeTxt.textContent = quote.label;
+  if (totalLabel) totalLabel.textContent = quote.confirmed ? 'Total' : 'Total parcial';
+  if (freightNote) {
+    freightNote.hidden = quote.confirmed;
+    freightNote.textContent = quote.label === 'Consultar pelo WhatsApp'
+      ? 'Frete não incluso. Consulte a taxa de entrega pelo WhatsApp.'
+      : 'Frete não incluso. A taxa será calculada conforme sua localização na próxima etapa.';
+  }
 }
 
 function refreshCartCount() {
@@ -1736,6 +1763,8 @@ async function goToPayment() {
     return;
   }
 
+  if (!validateFreightQuote()) return;
+
   const customerPhone = normalizeBrazilPhone(phone);
   state.form.name    = name;
   state.form.phone   = customerPhone;
@@ -1748,14 +1777,14 @@ async function goToPayment() {
 ────────────────────────────────────────── */
 
 function updatePaymentPage() {
-  const sub  = getSubtotal();
-  const fee  = getDeliveryFee();
+  const sub = getSubtotal();
+  const quote = getFreightQuote();
   const disc = state.discount;
-  const tot  = Math.max(0, sub - disc + fee);
+  const tot = Math.max(0, sub - disc + quote.amount);
 
   el('pay-subtotal').textContent = `R$ ${fmt(sub)}`;
-  el('pay-fee').textContent      = feeDisplay();
-  el('pay-total').textContent    = state.geo.deliveryOutOfRange ? '—' : `R$ ${fmt(tot)}`;
+  el('pay-fee').textContent = quote.label;
+  el('pay-total').textContent = quote.confirmed ? `R$ ${fmt(tot)}` : 'A calcular';
 
   /* Items preview */
   const count = state.cart.reduce((s, i) => s + i.qty, 0);
@@ -1855,6 +1884,7 @@ async function sendWhatsApp() {
   if (!validateCartFulfillment()) return false;
   if (state.submittingOrder) return false; // trava lógica — clique/toque repetido é ignorado
   if (await blockIfStoreClosed()) return false;
+  if (!validateFreightQuote()) return false;
   if (state.deliveryType === 'delivery' && state.geo.deliveryOutOfRange) {
     showToast(DELIVERY_OUT_OF_RANGE_MESSAGE);
     return false;
