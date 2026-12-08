@@ -576,12 +576,27 @@ async function handlePrintAgentActivate(request, env) {
 /* ══════════════════════════════════════════════════════════
    POST /order-status-notification — envia WhatsApp ao cliente
 ══════════════════════════════════════════════════════════ */
+function saoPauloDateISO(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = type => parts.find(p => p.type === type).value;
+  return part('year') + '-' + part('month') + '-' + part('day');
+}
+
+function isChristmas2026(now = new Date()) {
+  const date = saoPauloDateISO(now);
+  return date >= '2026-12-08' && date < '2026-12-26';
+}
+
 const NOTIFICATION_MESSAGES = {
   pagamento_confirmado: (name, num, link) => `Olá, ${name}! ✅\n\nPagamento do pedido ${num} confirmado.\n\nRecebemos seu pedido e ele já foi enviado para a Day Lanches. 🍔\n\nVocê pode acompanhar seu pedido por aqui:\n${link}\n\nDay Lanches`,
   em_preparo: (name, num, link) => `Olá, ${name}! 👋\n\nSeu pedido ${num} está em preparação. 🍔\n\nEstamos preparando tudo para você.\n\nAcompanhe seu pedido:\n${link}\n\nDay Lanches`,
   saiu_para_entrega: (name, num, link) => `Olá, ${name}! 🛵\n\nSeu pedido ${num} saiu para entrega.\n\nEm breve ele estará com você.\n\nAcompanhe seu pedido:\n${link}\n\nDay Lanches`,
   pronto: (name, num, link) => `Olá, ${name}! ✅\n\nSeu pedido ${num} está pronto para retirada.\n\nAcompanhe por aqui:\n${link}\n\nDay Lanches`,
-  finalizado: (name, num, link) => `Olá, ${name}! ✅\n\nSeu pedido ${num} foi finalizado.\n\nDay Lanches`,
+  finalizado: (name, num, link, reason, now = new Date()) => isChristmas2026(now)
+    ? `Olá, ${name}! ✅\n\nSeu pedido ${num} foi finalizado.\n\nObrigado pela preferência! Desejamos a você e sua família um Feliz Natal! 🎄\n\nDay Lanches`
+    : `Olá, ${name}! ✅\n\nSeu pedido ${num} foi finalizado.\n\nDay Lanches`,
   cancelado: (name, num, link, reason) => `Olá, ${name}.\n\nSeu pedido ${num} foi cancelado.\n${reason ? `\nMotivo:\n${reason}\n` : ''}\nDay Lanches`,
 };
 
