@@ -3250,6 +3250,13 @@ function getSaoPauloDateISO(date) {
      3) horário semanal (weekMap)        → comportamento de sempre.
    Nenhum dos dois casos manuais altera/substitui o weekMap — só mudam como
    `isOpen` é calculado para o dia de hoje. */
+function getSpecialHours(dateISO) {
+  const entries = storeConfig?.special_hours;
+  if (!Array.isArray(entries)) return null;
+  return entries.filter(e => e && e.start <= dateISO && dateISO <= e.end)
+    .sort((a,b) => b.start.localeCompare(a.start))[0] || null;
+}
+
 function isStoreOpenNow(scheduleText) {
   const weekMap = (scheduleText !== undefined ? buildWeekMap(scheduleText) : null) || getWeekMap();
 
@@ -3272,28 +3279,34 @@ function isStoreOpenNow(scheduleText) {
   const today = weekMap[weekday];
   const scheduleOpen = !!(today.open && today.from != null && today.to != null && cur >= today.from && cur < today.to);
 
+  const special = getSpecialHours(todayISO);
   const manualClosedDate = storeConfig?.manual_closed_date || null;
-  const manualClosed = !!manualClosedDate && manualClosedDate === todayISO;
-  const manualClosedMessage = manualClosed ? (storeConfig?.manual_closed_message || '').trim() : '';
+  const explicitClosed = !!manualClosedDate && manualClosedDate === todayISO;
+  const manualClosed = explicitClosed || (special !== null && special.open !== true);
+  const manualClosedMessage = explicitClosed ? (storeConfig?.manual_closed_message || '').trim()
+    : manualClosed ? (special.message || 'Atendimento suspenso neste período.') : '';
 
   /* Abertura excepcional só vale se: não houver fechamento manual hoje
      (fechamento sempre vence — ver requisito de prioridade), a data bater
      com hoje (America/Sao_Paulo) e os dois horários existirem e formarem um
      intervalo válido (fim depois do início — este projeto não tem suporte a
      virada de meia-noite em horário nenhum, então não inventamos isso aqui). */
-  const manualOpenDate = storeConfig?.manual_open_date || null;
-  const manualOpenFromMin = storeConfig?.manual_open_from != null ? toMinutes(storeConfig.manual_open_from) : null;
-  const manualOpenToMin   = storeConfig?.manual_open_to   != null ? toMinutes(storeConfig.manual_open_to)   : null;
+  const manualOpenDate = special?.open === true ? todayISO : storeConfig?.manual_open_date || null;
+  const from = special?.open === true ? special.from : storeConfig?.manual_open_from;
+  const to = special?.open === true ? special.to : storeConfig?.manual_open_to;
+  const manualOpenFromMin = from != null ? toMinutes(from) : null;
+  const manualOpenToMin = to != null ? toMinutes(to) : null;
   const manualOpen = !manualClosed
     && !!manualOpenDate && manualOpenDate === todayISO
     && manualOpenFromMin != null && manualOpenToMin != null && manualOpenToMin > manualOpenFromMin;
-  const manualOpenMessage = manualOpen ? (storeConfig?.manual_open_message || '').trim() : '';
+  const manualOpenMessage = manualOpen && !special ? (storeConfig?.manual_open_message || '').trim() : '';
   const manualOpenPhase = !manualOpen ? null : (cur < manualOpenFromMin ? 'before' : (cur < manualOpenToMin ? 'during' : 'after'));
 
   const isOpen = manualClosed ? false : (manualOpen ? manualOpenPhase === 'during' : scheduleOpen);
 
   return {
     isOpen,
+    special,
     manualClosed,
     manualClosedMessage,
     manualOpen,
@@ -3371,7 +3384,7 @@ function updateStoreStatus() {
   const rowsEl  = el('menu-hours-rows');
   const modalHoursEl = el('closed-modal-hours');
 
-  const rows      = groupScheduleRows(weekMap);
+  const rows = status.special ? storeConfig.special_hours.filter(e => e.end >= getSaoPauloDateISO()).map(e => ({label: e.label, open: e.open === true, timeLabel: e.open === true ? e.from + ' – ' + e.to : 'Fechado'})) : groupScheduleRows(weekMap);
   const openRows  = rows.filter(r => r.open);
   const openSummary = openRows
     .map(r => `${r.label} das ${r.timeLabel.replace(' – ', ' às ')}`)
@@ -3390,7 +3403,7 @@ function updateStoreStatus() {
       banner.innerHTML = `<i class="fas fa-circle-check store-banner-ico"></i>
          <div class="store-banner-text">
            <strong>Estamos abertos agora</strong>
-           <span>${esc(manualOpenMessage || `Atendimento hoje até às ${manualOpenTo}.`)}</span>
+           <span>${esc(status.special ? `Horário especial de fim de ano: atendimento até às ${manualOpenTo}.` : manualOpenMessage || `Atendimento hoje até às ${manualOpenTo}.`)}</span>
          </div>`;
     } else if (isOpen) {
       banner.innerHTML = `<i class="fas fa-circle-check store-banner-ico"></i>
@@ -3407,7 +3420,7 @@ function updateStoreStatus() {
     } else if (manualOpen && manualOpenPhase === 'before') {
       banner.innerHTML = `<i class="fas fa-store store-banner-ico"></i>
          <div class="store-banner-text">
-           <strong>Abrimos hoje excepcionalmente</strong>
+           <strong>${status.special ? 'Horário especial de fim de ano' : 'Abrimos hoje excepcionalmente'}</strong>
            <span>${esc(manualOpenMessage || `Atendimento das ${manualOpenFrom} às ${manualOpenTo}.`)}</span>
          </div>`;
     } else if (manualOpen) {
@@ -3440,7 +3453,7 @@ function updateStoreStatus() {
       </div>`).join('');
   }
 
-  if (modalHoursEl) {
+  if (modalHoursEl && el('closed-modal')?.style.display !== 'flex') {
     const next = openRows[0];
     modalHoursEl.innerHTML = next
       ? `<i class="fas fa-clock"></i> ${esc(next.label)}, ${esc(next.timeLabel.replace(' – ', ' às '))}`
@@ -3495,7 +3508,9 @@ function showClosedModal(status) {
   if (hours) {
     hours.style.display = status?.manualClosed ? 'none' : '';
     if (!status?.manualClosed) {
-      const summary = status?.manualOpen && status.manualOpenPhase === 'before'
+      const summary = status?.special?.open === true
+        ? 'Horário especial: ' + status.manualOpenTime
+        : status?.manualOpen && status.manualOpenPhase === 'before'
         ? 'Hoje, ' + status.manualOpenTime
         : groupScheduleRows(status?.weekMap || getWeekMap()).filter(r => r.open).map(r => r.label + ' das ' + r.timeLabel.replace(' – ', ' às ')).join('; ');
       hours.textContent = summary || 'Consulte nossos horários.';
