@@ -80,3 +80,53 @@ html.day-christmas #page-catalog .section-title > i {color:#c88b24}
   html.day-christmas #page-catalog .store-banner {padding:18px 95px 23px;gap:10px}
   html.day-christmas #page-catalog .store-banner::before {background-size:360px 14px,93px auto,78px auto,150px 24px,150px 24px}
 }
+
+/* Referência aprovada: arte extraída da imagem enviada, sem texto fixo.
+   Somente o cartão fechado recebe o fundo original; o estado aberto e o tema
+   fora do Natal continuam usando os estilos anteriores. */
+html.day-christmas #page-catalog .store-banner.closed {
+  display:flex; align-items:center; justify-content:center; position:relative;
+  isolation:isolate; box-sizing:border-box; overflow:visible;
+  aspect-ratio:789/234; min-height:108px;
+  border:0; border-radius:16px; box-shadow:none;
+  background:linear-gradient(120deg,#af111c,#720a12);
+  padding:10px 8.5% 17px 21%; gap:0;
+  text-align:center;
+}
+html.day-christmas #page-catalog .store-banner.closed::before {
+  content:""; position:absolute; inset:-8.55% 0 0; border-radius:0;
+  background:url("data:image/webp;base64,UklGRnwQAABXRUJQVlA4WAoAAAAQAAAAowEAiAAAQUxQSOQCAAABoINt22Exen/MnNh2TrqkXLu0utjp1rZK27YRJ+V6W9t2jJkf3xsereavJiImAN1WxgIYOXTSGRe/yMDA5Rdcc9rQkQMBZTQSoTbA0GlXf//Jz2x158dfvjpntIHJdBLIgTEnr/+eJIMP+wjeB5J8584Dcuis+lM5Bl7zmpAuhMBWJQTvyR+eviBDpis+o3H4q0LvPDvqHMmHD4ZSlZ4GbvmFzgk7HkrPn2Y1oCu8DIetJb2wqxK4Y+VwKF3Z5XiaLrLrkdwwv6FVtaa0zbO9++vDf5fIXozkc2NMI6uSc6tVN3RuDfb/OD17UwreharZ2Fx3SlkFYPqimbNnz54769wfJPYIQ9h4+qw5s6vjmYumA1BWdcRm6HfSzcs/5t9QWDV/vPzmk/ohs+0pi8bSNzaSdCGE4IOXHmL0oVJ2JDe+sbQBq9pQCse9V5LeBYl7i7CnJVbKEpwny/eOg1ItGQy6YwMlRmEilBiFG+4YBNOCweC1ZBAmRQnk2sEw+zFq1Gp6JkjP1aOU2YfBqNX0TJKeq0fBADDZuJfomCgdXxqXGSDH6SwkVUjB05HD4vANPjBZBr/hcFidPcCCCbPgA5nGwVtCSBkhbDkY9l6WTJol77Xjf2FMG5G/jF+2LUrakLht2YV0TJyOF34skjpEPmYSjSkksvZ/7f/a/7X/a//X/q/9X/u/FnZIIYFJ9DtK6hB+dzV96vC8+pwUcs6EXySkjSC/TOi7nC5tOC7vi2MKJylDXHEM1OAXWKaMki8MVhbHbvWSLsRvPRZW5X2vo5NUIY7X9c0VLMa8S5cqHN8dAwvAYPK79GnC893JMNg7Q/MDlpIepOQHTWTYt0XzU0afGnzkp01Y7N+guaZg6VOCL1msacKgVQO17HOy9EFSgARfkp8vUzBo3RrMuPIzkvQJkCQ/u3IGjEW7OgOas57/cgMT4IYvn5/VBDKNDhoN9Bt22LUXXlLxX3jtYcP6AdqgRVZQOCByDQAAcE4AnQEqpAGJAD7pbq9RKSapoqZ0mwkwHQlN3B71gFJsUHQ1ZzgWkFWx/THuBedq073en7T8pG27/LVXQ6I0C7wum2aaDI/+zfRVgQ+Vjm3NQD+CGt6xaF1ISAinUAcIPoznWJxkId2FEKAPaqm4v7504x55b0NCCRJyCtbRR36fPibCl7c2yMBpQz3F84r7QzOQgCuf5C0Xpm4jVAgu33v9Xty9fw3zpwyQ/1jgzCVtQ+edDKDPo3TMk/h/Vb5rKQvi1Y8z4iKLBi51SkJVdELjcDt2Y4kNY6tL1/GGM/umT/th9cArm/rJ12Vm/3VSAXPleKb81nbJFSFkjs8V1wnTcVEHhj04o9uBgP58Xjeaff3cFCz+LGnxztACkZy6LRXVA57FqrTKEsT4YE0slsG8toOVWv9GjR1pYhi6a+i8Euo74P6l7TVp7n+YiLfJCSNvHkIiy3hT8oBqtC4efXOY3fvodydhgG218GVjA2R7JEwvhUz3gP8h2aIw6nhKkrvMUOW8h2fkQm/u/fNB1ZaxBd1dzLdJ0omSI0u+nKtVmIs8KIzPs4ZuRo+HkgNkBvGgcB+z7c1r4+sBBFqoVOWXXMgT6LBJB6Ll1F7cZgphOMYq5zOhtv7b5o/UnCLBkVHIfSo9u05uq/eh7tDW4L4fJhT1yZXjMhhrpPSHk0PPH5iq21/w0gOOsEn+DNxsZSNvcTo8rkZmtFn8RgV+hq6xrEE6SwMjYdJ2tY/A/CBCiWqNdkCXMNx+yQElcpfYob4tgYSPTI22+bbFjmxbJ0rL6qaDtc24t7YQH6jjuxTD6u4s8CMEg7Mc2kJHeux1y59r2cBK1l0J9LAAAP72gH8Jj9sIW0GQQmsoa6YWA4xnHGAurKKrhOefqpHSVVwpp/vGMjgvWNDVsshK3ROrPEWn8wM3JOBstlMon20X6mtxNM4KGrTGT7GkVGMCbCfSVWe579+uoj8WGdyLN7AUX8ceoZwjoeHa6EEC8eUrGlq7v/kbg2Reh6dex9woc3GmBtZPxczyy2ubNYy/weXMviZgYMkOCmeOLrBR+xQtpznepHq0E39PWeBZlL9Qs7glc3t2WwE/pEykQNzxiR26JW7XlVHI08PQx2+YAB2tl1X4k61JeKx80x6XJGbS9mctmNdnUgySd+fkEpXQ5iI44OpmZ/2zwC2t44zb4ckEZn8uqIu/gaysKxTrcOd5yTNLWM/DLLsqXnseO/6K80jaVpIol7VN6M9zRVM73A6EtE1TPaIMo1hEcx9iVYdmfLW5/EZDAuVrxaPdqxuPacNZc4TmRV6w3gF2rg5JrWRBebY2i4zhMZIAfO/s30CJxooLwMIDwXChfJBbyMp4Rmcr4ZLg47ylTbivNSrphAXHVxqxrJ75x+2Pwsew4Ghqh73u2ZEV44ToNM/zPZjn2+Y1xrQnalg3uxsMX04R5aeoJm8M1h2NDs0i1956xrL7kkw/HLcD46drwj9P6Jd2OU56KMGnu9j7lgdOiTsHFg9W7tBMWE5+Ii0S0mLy+DZC6Xxk6SA7D3Y4pyX1zoTTKBF0sEAzKgRT/y6gXppfPNk4S59Fwq3Gsq4QrZ6G7d/4P1D7jM382s7MUv9I7GqKd6g5ux5Y7KOoG6+To9QBlrpalEgPew9EJcunvdOb4jaZtj+ALfvJXmFjIYlNW4jCNDAnyte0SQPB+t6Sgw9+uu2n9V9dF7uOdbQtp3ckz4HAjpjp0iTsDMcUlFRoyLofDWtAVerR572L2CjIt27rEAjxlhBeeFbUyQ0VgPcaDsNyyFc06/Uq1Lj1kCC6Y0FRFv3DyPkWG7095DfDXYG+tgRxtfq3mrIwHc7dz4510mRPHE3O+Q1WNI0vH37iBJx5bJ0y3TnRlIF4uqEnwL956xjIFZgzvk100zRN68UhhcgBPwRCiLMdQeDDT/2YZava9stsc0x1DDl7qcCZrjzfEBQHbGFE3CXkWLWNIaUw7JU51TdVbU5ipM1jUBJRMokruXjGg6+qG8bE/rLl2OHQAQ9CmPfKQqShe+RWSyz+TabBCYHTwwK3U55p3xLDztsqGY2FTb27gh0+VwRWRw8GSbBbzzN7VA+ZBX98AEePCNmWNaOsHshxnL8c2jtrYaZ4uwARekYVvOtdeKff8EZq+KD4328qLNbpKeDLAtNy9mcXlsTMGTdimAtFRkmXr/OGlSSdWETXoHGTcI8yVb3ZSukUF8zYbvI/CZv+Mcan0SXqb1M2Qa2urcmcLuLgQEdSrVY9B6KpEQZ0mKaR9LTpluQ5pkCBa5vhd/+E8/hdDsRqG0ludvHWOdQxvkeZ6sffndbsdjgdJS3ZRYKVZs6way+ONzsXivxH+di5Ui2SFtBs9Y5kj52x01KmpCfN1jNU3cOWJFNcYL4oat6ZbFwglFrBwX9bVFLKwfG47lXSqtaHHpH94wI+HMIvXLsivO5plKrCZl7LvLHtI3nXGZyOIoEnhyhvxG8vaIW/2gzar4Z/1gXmljHPWR/JsDrtGvqDIiD3rB/sVU5uMWK+0h+lIPhurtsrfoQv0KUykxA+qvmufePHYqbE5XPqFDeNi/brhT6JFqMbBsNcswWchtB0fSYFArJ+KYf1hwfgL5FsdWbyXrJ/L/6EhjzIPM2MAPG7wSLccP+40w8/mKQavI+jcldRw1nlKkG2DccdJDv/R6yAfiY6UH2sXqpVxPbqPAv1k/HeRE7ODSBU5A1yhN+4fvEx8cbzz/dGpvyz5Pvq195drJuxXuHXlQbl6CHBCRHle8ncinxKHWSYbggxk0Tl/f62UK2+Qi0qxhai4feoM+52x8AHc/cE3N8jQz22QkzgBBkqqTOEV9T+InsWVx9dPqNW/vcq82+QVetXFz/C9MeeRPw9pb1/P2Ozb2BTcxxc1UJgGQM/Zf8QEJgiHC1YnJIosUvpxaKUtvmomIkywwCKoZUIP1vF6GlQ12Y2BCbgjkfUepoy3yLT7SKQgjAzgqZq+PyQk7oQIwtGVmPxEP6d9MlDaBPhndgHpqyUh9Pn1f4YZEggT0NF+aIKEadBTjFdMK2CEVUQaYL4Gw8JSB+k0cUQudCwHVeNofh8BaZFML2kHD+QoDX9rJsW4PGm8Xqku0BMyZU2yK8fL0zog9nDl4y/i8TIJMHncNhb9GAQJuU4qGwoZwtFzkMb5bV87/dsznSH94JQm3oOELwVWQrMLsq7XWzvgbbfrM8laEmdKIpMmYAtVBqmpmeBzXn+l7ySS7xiGR5n+6hhJ9FTOY6pHZlQyJzOgaMRRAWQ+7irO6Mn4PsfHSE1QGJwlWMCGi5xp31f/j7oQr+EsUKavjAN5ws6/3D4l5ZTxGt7ZUaODwvUI09bXBcTNRbaeyJ2O/qyGwa7XB/u6tO/4NDxSYuV6VTVv/GQJVVYhlwFZNMTxAkxGsphMtgE9WWOdViJ4xnVsPFsFvmofQUUQ7QRqh4WoM+vEFtwOwfDN0veciOek+Y817kxxHscKR5vj+x5MiPnDZUyumcCk2YkpNghLdtJZXllB5swOXdtqV/b4iWbZ4hP6x/FKpSvqiCv3F8UtrdbpcJE+ObgO+stUfbiWuG6Os6mWHVTar9lia/zDQDp/8svpp1gyo9MQqFNPxvI0hJs5dT5d0z/U5+iZqYBkH5fLL8F1jEzyWdcyajKS+HFspK7yj5rJNsQnVl6AwGZsJQ4JPxKgCpHsUYya8ZQqBm99g5cO1hNH5xoqEnkM7tG6pENg1Pm+7JMTExhpz4x1TEZGWR2GjbqDd+mpcC+X+3gpeWL7GIJ85/jFi33RSKoHH1tRdVuL5im1mBL5W7xUp6GbaMaWft8MZpB852sDzbJ2vODDJj1YXrPmIj3ND+w/N3dkS+sQ9sS5TxtxheKjSiwKQniM4Jk6WagYR+EVsFoT85qMbTWUq6p9OGaIw8gj38jTmFhN37lxkuSbCNPVaylqyqG6GCAN94WdQD35VJgzjmARWtGzEQXD4Bocl/FTvJbbV1Ttirh2U1vZ3zxV9Fwwpjg4OS5WskOiqk5OC2PwoT6zou2msZCbFXqDqTYXAA0Bq+dn+8A7ky3qfAiSUb6e9CD/mUwFBnKU1NEXyjAaKdOP4M+HVTAfEkEWE2BuYavXGqhhMV2TUC29uD7XeJIT/27RFloq6FoO5RW6NrAConK+l09I1xR0fDlJkeJXfcbnhAyPo2jwJW2zZFywghwXe5DJYPvDdyyAGAdseeGvAkvUec8VPgPX7uQmf21ZlRAZx2ZvGM3RmdK93y1w4r53KgL1usGuyvfhrHDqRoqKUWWAB7kEHzWv+dYrZE6kb6WG9tym3PPsK6+Y0IQVxZmtfRQzHoDh3GKb3+tLvDeoftv/EwkQtD8exn33LFIu7v4z8r9sbCEmiqJqw3tWZ08ps9aJruCiMJd75+1Bk4GMZ45aDAVOTnRDqG47WqsYU7EzLw8upzytdDR5p+yE7unHJ8eb09poOZ6zD54r+Y44aBf8zylerW7V4O3qhsF0eKrKrG6LrVv2u/j2L+G0npLV5FG5WG1ItVg2CWkxxLQ25gCNoSNqG8ZueAq3bkIttWwetf5Of/+VyBBpFOBDv9bmzgAAA==") center / 100% 100% no-repeat;
+  opacity:1; z-index:-1; pointer-events:none;
+}
+html.day-christmas #page-catalog .store-banner.closed::after {display:none}
+html.day-christmas #page-catalog .store-banner.closed .store-banner-ico {display:none}
+html.day-christmas #page-catalog .store-banner.closed .store-banner-text {
+  display:flex; flex-direction:column; align-items:center; width:100%; min-width:0;
+  font-family:Arial, sans-serif; text-align:center; text-wrap:balance;
+}
+html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong {
+  display:block;width:100%;font-size:clamp(.84rem,3.65vw,1.95rem);
+  line-height:1.16;letter-spacing:-.025em;font-weight:800;color:#fff;
+}
+html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {
+  content:"Horário especial de Natal";display:block;width:100%;white-space:nowrap;
+  font-family:'Lobster','Brush Script MT',Georgia,cursive;
+  font-style:normal;font-weight:400;letter-spacing:0;
+  font-size:clamp(.78rem,3.6vw,1.9rem);line-height:1.15;
+  margin:4px 0 7px;color:#ffcd43;
+  background:linear-gradient(#e2ad39,#e2ad39) left center/8% 1px no-repeat,
+             linear-gradient(#e2ad39,#e2ad39) right center/8% 1px no-repeat;
+}
+html.day-christmas #page-catalog .store-banner.closed .store-banner-text span {
+  font-family:Arial,sans-serif;font-size:clamp(.8rem,3.25vw,1.6rem);
+  line-height:1.35;letter-spacing:0;color:#fff;
+}
+@media(max-width:360px) {
+ html.day-christmas #page-catalog .store-banner.closed {padding:9px 7% 15px 21%;min-height:99px}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong {font-size:.79rem}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {font-size:.73rem;background:none}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text span {font-size:.76rem}
+}
+@media(min-width:768px) {
+ html.day-christmas #page-catalog .store-banner.closed {max-width:789px;margin-left:auto;margin-right:auto;padding:18px 75px 27px 166px}
+}
