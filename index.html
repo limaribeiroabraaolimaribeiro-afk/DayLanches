@@ -181,7 +181,7 @@
               <i class="fas fa-store opt-ico"></i>
               <div>
                 <strong>Retirada no local</strong>
-                <small>Grátis &nbsp;•&nbsp; ~15 min</small>
+                <small>Sem taxa de retirada &nbsp;•&nbsp; ~15 min</small>
               </div>
               <i class="fas fa-check opt-check"></i>
             </div>
@@ -270,10 +270,10 @@
         </div>
         <div id="pay-items-list"></div>
         <div class="summary-line"><span>Subtotal</span><span id="pay-subtotal">R$ 0,00</span></div>
-        <div class="summary-line"><span>Taxa de entrega</span><span id="pay-fee" class="txt-primary">R$ 6,00</span></div>
+        <div class="summary-line"><span>Taxa de entrega</span><span id="pay-fee" class="txt-primary">A calcular</span></div>
         <div class="summary-line summary-total">
           <strong>Total do pedido</strong>
-          <strong id="pay-total" class="txt-primary">R$ 0,00</strong>
+          <strong id="pay-total" class="txt-primary">A calcular</strong>
         </div>
       </div>
 
@@ -433,11 +433,12 @@
     </div>
     <div class="cart-ft" id="cart-ft" style="display:none">
       <div class="cart-line"><span>Subtotal</span><span id="cart-sub">R$ 0,00</span></div>
-      <div class="cart-line"><span>Taxa de entrega</span><span id="cart-fee-txt" class="txt-primary">R$ 6,00</span></div>
+      <div class="cart-line"><span>Taxa de entrega</span><span id="cart-fee-txt" class="txt-primary">A calcular</span></div>
       <div class="cart-line cart-line-total">
-        <strong>Total</strong>
+        <strong id="cart-total-label">Total parcial</strong>
         <strong id="cart-total" class="txt-primary">R$ 0,00</strong>
       </div>
+      <p id="cart-freight-note" style="font-size:.78rem;line-height:1.45;color:var(--text-med);margin:0 0 12px;">Frete não incluso. A taxa será calculada conforme sua localização na próxima etapa.</p>
       <button class="btn-primary btn-full btn-lg" onclick="goToCheckout()">
         Finalizar pedido <i class="fas fa-arrow-right"></i>
       </button>
