@@ -87,10 +87,11 @@ html.day-christmas #page-catalog .section-title > i {color:#c88b24}
 html.day-christmas #page-catalog .store-banner.closed {
   display:flex; align-items:center; justify-content:center; position:relative;
   isolation:isolate; box-sizing:border-box; overflow:visible;
-  aspect-ratio:789/234; min-height:108px;
+  width:calc(100% - 32px); max-width:789px; min-width:0;
+  margin:12px auto 0; aspect-ratio:789/234; min-height:104px;
   border:0; border-radius:16px; box-shadow:none;
   background:linear-gradient(120deg,#af111c,#720a12);
-  padding:10px 8.5% 17px 21%; gap:0;
+  padding:10px clamp(38px,12vw,95px) 15px clamp(57px,19vw,150px); gap:0;
   text-align:center;
 }
 html.day-christmas #page-catalog .store-banner.closed::before {
@@ -105,28 +106,30 @@ html.day-christmas #page-catalog .store-banner.closed .store-banner-text {
   font-family:Arial, sans-serif; text-align:center; text-wrap:balance;
 }
 html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong {
-  display:block;width:100%;font-size:clamp(.84rem,3.65vw,1.95rem);
-  line-height:1.16;letter-spacing:-.025em;font-weight:800;color:#fff;
+  display:block;width:100%;font-size:clamp(.96rem,4.5vw,1.95rem);
+  line-height:1.15;letter-spacing:-.025em;font-weight:800;color:#fff;
+  text-shadow:0 1px 2px rgba(50,0,0,.35);
 }
 html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {
   content:"Horário especial de Natal";display:block;width:100%;white-space:nowrap;
   font-family:'Lobster','Brush Script MT',Georgia,cursive;
   font-style:normal;font-weight:400;letter-spacing:0;
-  font-size:clamp(.78rem,3.6vw,1.9rem);line-height:1.15;
+  font-size:clamp(.85rem,4.1vw,1.9rem);line-height:1.15;
   margin:4px 0 7px;color:#ffcd43;
-  background:linear-gradient(#e2ad39,#e2ad39) left center/8% 1px no-repeat,
-             linear-gradient(#e2ad39,#e2ad39) right center/8% 1px no-repeat;
+  background:none;
 }
 html.day-christmas #page-catalog .store-banner.closed .store-banner-text span {
-  font-family:Arial,sans-serif;font-size:clamp(.8rem,3.25vw,1.6rem);
-  line-height:1.35;letter-spacing:0;color:#fff;
+  font-family:Arial,sans-serif;font-size:clamp(.86rem,3.7vw,1.6rem);
+  max-width:100%;line-height:1.28;letter-spacing:0;color:#fff;
+  text-wrap:balance;
 }
 @media(max-width:360px) {
- html.day-christmas #page-catalog .store-banner.closed {padding:9px 7% 15px 21%;min-height:99px}
- html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong {font-size:.79rem}
- html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {font-size:.73rem;background:none}
- html.day-christmas #page-catalog .store-banner.closed .store-banner-text span {font-size:.76rem}
+ html.day-christmas #page-catalog .store-banner.closed {padding:10px 37px 15px 55px;min-height:104px}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong {font-size:.96rem}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {font-size:.86rem;background:none}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text span {font-size:.85rem}
 }
 @media(min-width:768px) {
- html.day-christmas #page-catalog .store-banner.closed {max-width:789px;margin-left:auto;margin-right:auto;padding:18px 75px 27px 166px}
+ html.day-christmas #page-catalog .store-banner.closed {padding:18px 95px 27px 150px}
+ html.day-christmas #page-catalog .store-banner.closed .store-banner-text strong::after {background:linear-gradient(#e2ad39,#e2ad39) left center/8% 1px no-repeat,linear-gradient(#e2ad39,#e2ad39) right center/8% 1px no-repeat;}
 }
