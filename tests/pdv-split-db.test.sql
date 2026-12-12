@@ -43,3 +43,25 @@ do $$declare c public.cash_closings%rowtype;begin
  if c.cash_sales_total<>35 or c.pix_sales_total<>50 or c.card_sales_total<>30 or c.expected_cash_amount<>45 or c.difference_amount<>0 then raise exception 'Wrong register closing';end if;
 end$$;
 select 'PDV split payment regression passed' as result;
+
+-- Staff-created delivery: allocation is pending, never automatically received.
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+insert into public.orders(id,order_number,order_source,delivery_type,total,subtotal,payment_method,payment_status,status,items,checkout_key,split_plan)
+values('88888888-8888-4888-8888-888888888884','PDV-FIXTURE-4','balcao','delivery',68.90,68.90,'split','pago','novo','[]',gen_random_uuid(),'[{"method":"pix","channel":"delivery","amount_cents":4000},{"method":"cash","channel":"delivery","amount_cents":2890}]');
+do $$ declare o public.orders%rowtype;begin
+ select * into o from public.orders where id='88888888-8888-4888-8888-888888888884';
+ if o.payment_status<>'pagamento_na_entrega' or o.paid_amount<>0 or o.paid_at is not null or jsonb_array_length(o.split_summary)<>2 or o.created_by_user_id is distinct from auth.uid() then raise exception 'Pending delivery invalid';end if;
+end$$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+do $$begin
+ begin
+ insert into public.orders(id,order_number,order_source,delivery_type,total,subtotal,payment_method,payment_status,status,items,checkout_key,split_plan)
+ values(gen_random_uuid(),'PDV-FIXTURE-DENY','balcao','delivery',68.90,68.90,'split','pago','novo','[]',gen_random_uuid(),'[{"method":"pix","channel":"delivery","amount_cents":4000},{"method":"cash","channel":"delivery","amount_cents":2890}]');
+ raise exception 'Customer created PDV split' using errcode='P0002';exception when insufficient_privilege then null;end;
+end$$;
+rollback;
