@@ -1,4 +1,4 @@
-/* Split checkout; no online charge unless the Worker reports single-use support. */
+/* Split checkout: keep amounts in integer cents; Worker controls availability. */
 (function(){
   'use strict';
   const money = cents => (cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -30,6 +30,7 @@
     const manualPix=info.plan.some(p=>p.method==='pix'&&p.channel!=='online')&&!info.plan.some(p=>p.channel==='online');
     const msg='Olá, fiz um pedido com pagamento dividido pelo site.\nPedido: '+info.number+'\n'+lines.join('\n')+'\nTotal: '+money(info.total)+(manualPix?'\nGostaria de combinar o Pix antecipado. Por favor, enviem as instruções de pagamento.':'');
     const link='https://wa.me/'+STORE_WHATSAPP+'?text='+encodeURIComponent(msg);
+    modal.querySelector('.split-actions')?.remove();
     modal.querySelector('[data-split-body]').replaceChildren();
     const body=modal.querySelector('[data-split-body]'), p=document.createElement('p');p.textContent='Pedido '+info.number+' registrado. '+lines.join(' | ')+(manualPix?' O Pix ainda não foi pago. Combine com a loja pelo WhatsApp.':'');
     const a=document.createElement('a');a.className='btn-primary';a.href=link;a.target='_blank';a.rel='noopener';a.textContent=manualPix?'Combinar Pix pelo WhatsApp':'Enviar pedido pelo WhatsApp';
@@ -38,8 +39,8 @@
   async function submit(plan,total){
     if(busy)return;
     busy=true;state.submittingOrder=true;
-    const body=modal.querySelector('[data-split-body]');const controls=[...body.querySelectorAll('button,input,select')];controls.forEach(e=>e.disabled=true);
-    const error=body.querySelector('[data-split-error]');if(error)error.textContent='Processando...';
+    const body=modal.querySelector('[data-split-body]');const controls=[...modal.querySelectorAll('[data-split-body] button,[data-split-body] input,[data-split-body] select,.split-actions button')];controls.forEach(e=>e.disabled=true);
+    const error=modal.querySelector('[data-split-error]');if(error)error.textContent='Processando...';
     try{
       if(!attempt){
         if(plan.some(p=>p.channel==='online')&&!onlineAvailable)throw Error('Pagamento online parcial indisponível.');
@@ -105,38 +106,53 @@
     onlineAvailable=false;
     const total=Math.round(Number(getTotal())*100);
     function node(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n;}
-    function section(title,subtitle,iconName){const card=node('section','split-card');const row=node('div','split-card-heading');const icon=node('i','fas '+iconName+' split-method-icon');icon.setAttribute('aria-hidden','true');const text=node('div','split-card-label');text.append(node('h3','',title),node('p','',subtitle));row.append(icon,text);card.append(row);return card;}
+    function icon(name){const n=node('i','fas '+name);n.setAttribute('aria-hidden','true');return n;}
     const totalCard=node('div','split-total');totalCard.append(node('span','','Total do pedido'),node('strong','',money(total)));
-    const intro=node('p','split-intro','Escolha quanto pagar online. O restante será pago em dinheiro.');
-    const online=section('1. Pagamento online','Pix ou cartão pela InfinitePay','fa-lock');
-    const amount=node('input','form-input split-amount');amount.id='split-online-amount';amount.type='text';amount.inputMode='decimal';amount.autocomplete='off';amount.placeholder='0,00';amount.setAttribute('aria-describedby','split-amount-hint');
-    const label=node('label','split-field-label','Valor a pagar online (R$)');label.htmlFor=amount.id;
-    const hint=node('p','split-muted','Valor mínimo online: R$ 2,00.');hint.id='split-amount-hint';
-    online.append(label,amount,hint);
+    const track=node('div','split-progress');track.setAttribute('aria-hidden','true');
+    const fill=node('div','split-progress-fill');track.append(fill);
+    const online=node('section','split-online');
+    const onlineRow=node('div','split-online-heading');
+    const amount=node('input','split-amount');amount.id='split-online-amount';amount.type='text';amount.inputMode='decimal';amount.autocomplete='off';amount.placeholder='0,00';amount.maxLength=9;amount.setAttribute('aria-describedby','split-error');
+    const label=node('label','split-field-label','Pagamento online');label.htmlFor=amount.id;
+    onlineRow.append(icon('fa-credit-card'),label,node('span','split-method-caption','Pix ou cartão'));
+    const amountWrap=node('div','split-amount-wrap');amountWrap.append(node('span','split-currency','R$'),amount);
+    online.append(onlineRow,amountWrap);
     const channel=state.deliveryType==='pickup'?'pickup':'delivery';
-    const cash=section('2. Dinheiro',channel==='pickup'?'Na retirada do pedido':'Na entrega do pedido','fa-money-bill-wave');
-    const remaining=node('strong','split-remaining',money(total));remaining.setAttribute('aria-live','polite');cash.append(remaining,node('p','split-muted','Valor calculado automaticamente.'));
-    const notice=node('p','split-notice','Verificando disponibilidade do pagamento online…');notice.setAttribute('role','status');
+    const cash=node('section','split-cash');
+    const cashIcon=node('div','split-cash-icon');cashIcon.append(icon('fa-money-bill-wave'));
+    const cashLabel=node('div','split-cash-label');cashLabel.append(node('strong','','Dinheiro'),node('span','split-method-caption',channel==='pickup'?'Na retirada':'Na entrega'));
+    const remaining=node('strong','split-remaining',money(total));remaining.setAttribute('aria-live','polite');cash.append(cashIcon,cashLabel,remaining);
+    const notice=node('p','split-notice','Verificando pagamento online…');notice.setAttribute('role','status');
     const footer=node('div','split-actions');
-    const submitBtn=button('Continuar para pagamento online',()=>{if(plan&&onlineAvailable)submit(plan,total);});submitBtn.dataset.splitSubmit='true';
+    const submitBtn=button('Pagar online',()=>{if(plan&&onlineAvailable)submit(plan,total);});submitBtn.dataset.splitSubmit='true';
+    const submitLabel=node('span','','Pagar online');submitBtn.replaceChildren(submitLabel,icon('fa-arrow-right'));
     const manualBtn=button('Combinar Pix pelo WhatsApp',()=>{if(!plan||onlineAvailable)return;const manual=[{method:'pix',channel,amount_cents:plan[0].amount_cents},plan[1]];submit(manual,total);},'btn-secondary');
-    manualBtn.hidden=true;
-    footer.append(submitBtn,manualBtn,node('p','split-muted','O pedido só será considerado pago após a confirmação das duas partes.'));
+    manualBtn.hidden=true;submitBtn.disabled=true;
+    const safe=node('div','split-secure');safe.append(icon('fa-lock'),node('span','','Pagamento seguro via InfinitePay'));
+    footer.append(notice,submitBtn,manualBtn,safe);
     let plan=null;
+    error.id='split-error';
     function update(){
       const cents=parseCents(amount.value),valid=Number.isSafeInteger(cents)&&cents>=200&&cents<total;
-      remaining.textContent=money(Math.max(0,total-(Number.isSafeInteger(cents)?cents:0)));
+      const display=valid?cents:0;
+      remaining.textContent=money(total-display);
+      fill.style.width=(total>0?display/total*100:0)+'%';
       plan=valid?[{method:'online',channel:'online',amount_cents:cents},{method:'cash',channel,amount_cents:total-cents}]:null;
+      submitLabel.textContent=valid?'Pagar '+money(cents)+' online':'Pagar online';
       submitBtn.disabled=!valid||!onlineAvailable;
       manualBtn.disabled=!valid||onlineAvailable;
-      error.textContent=amount.value&&!valid?'Informe um valor de pelo menos R$ 2,00 e menor que o total.':'';
+      error.textContent=amount.value&&!valid?'Informe um valor de R$ 2,00 até '+money(Math.max(0,total-1))+'.':'';
+      amount.setAttribute('aria-invalid',String(!!amount.value&&!valid));
     }
     amount.addEventListener('input',update);
-    body.append(totalCard,intro,online,cash,notice,error,footer);update();
+    amount.addEventListener('blur',()=>{const cents=parseCents(amount.value);if(Number.isSafeInteger(cents)){amount.value=(cents/100).toFixed(2).replace('.',',');update();}});
+    body.append(totalCard,track,online,cash,error);modal.append(footer);update();
     const current=modal;
     try{const r=await fetch(WORKER_URL+'/split-payment/capabilities',{cache:'no-store'});onlineAvailable=r.ok&&(await r.json()).online===true;}catch(_){}
     if(modal!==current||attempt)return;
-    notice.textContent=onlineAvailable?'Você será direcionado ao checkout seguro da InfinitePay. Pague o link apenas uma vez e volte ao site para conferir a confirmação.':'Pagamento parcial automático temporariamente indisponível. Você pode combinar o Pix antecipado com a loja pelo WhatsApp; o restante será em dinheiro.';
+    notice.hidden=onlineAvailable;
+    notice.textContent=onlineAvailable?'':'Pagamento online indisponível. Combine o Pix com a loja.';
+    safe.hidden=!onlineAvailable;
     manualBtn.hidden=onlineAvailable;
     update();
   };
