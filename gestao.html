@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="gestao.css?v=28">
+  <link rel="stylesheet" href="gestao.css?v=29">
 </head>
 <body>
 
@@ -337,6 +337,11 @@
                   <label class="form-label">Observação <span class="pdv-field-hint">opcional</span></label>
                   <input type="text" id="pdv-notes" class="form-input" placeholder="Ex: Sem cebola em tudo">
                 </div>
+                <div class="form-group">
+                  <label for="pdv-payment-note" class="form-label"><i class="fas fa-wallet"></i> Observação do pagamento <span class="pdv-field-hint">opcional</span></label>
+                  <input type="text" id="pdv-payment-note" class="form-input" maxlength="500" placeholder="Ex: R$ 20 no Pix e restante em dinheiro">
+                  <small class="pdv-split-help">Previsão de pagamento; não registra recebimento.</small>
+                </div>
               </div>
 
               <div class="pdv-cart-items" id="pdv-cart-items">
@@ -394,6 +399,7 @@
                       <label>Segundo meio<select class="form-input" id="pdv-split-second" onchange="refreshPdvDeliverySplit()"><option value="cash">Dinheiro</option><option value="pix">Pix</option><option value="card">Cartão</option></select></label>
                       <div class="pdv-split-balance"><span>Restante</span><strong id="pdv-split-rest">R$ 0,00</strong></div>
                     </div>
+                    <div class="pdv-split-summary" id="pdv-split-summary" aria-live="polite"></div>
                     <p id="pdv-split-error" role="status"></p>
                     <p class="pdv-split-help">Confirme cada recebimento na aba Pedidos.</p>
                   </div>
@@ -1165,6 +1171,8 @@
           <div class="pdv-split-balance"><span>Restante</span><strong id="pay-split-rest">R$ 0,00</strong></div>
         </div>
         <label id="pay-split-holder-wrap" hidden>Onde está o dinheiro?<select id="pay-split-holder" class="form-input" onchange="refreshPdvSplitModal()"><option value="">Selecione</option><option value="store">No caixa da loja</option><option value="driver" id="pay-split-driver-option">Com o entregador</option></select></label>
+        <label>Observação do pagamento (opcional)<textarea id="pay-split-note" class="form-input" maxlength="500" rows="2" placeholder="Ex: Pix conferido no aplicativo"></textarea></label>
+        <div class="pdv-split-summary" id="pay-split-summary" aria-live="polite"></div>
         <p id="pay-split-error" role="status"></p>
         <label class="pdv-split-ack"><input id="pay-split-received" type="checkbox" onchange="refreshPdvSplitModal()"> <span>Confirmo o recebimento real das duas parcelas.</span></label>
       </div>
@@ -1294,7 +1302,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=1"></script>
-<script src="gestao.js?v=44"></script>
+<script src="gestao.js?v=45"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
