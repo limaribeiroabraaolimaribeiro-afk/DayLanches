@@ -136,7 +136,7 @@
     const current=modal;
     try{const r=await fetch(WORKER_URL+'/split-payment/capabilities',{cache:'no-store'});onlineAvailable=r.ok&&(await r.json()).online===true;}catch(_){}
     if(modal!==current||attempt)return;
-    notice.textContent=onlineAvailable?'Você será direcionado ao checkout seguro da InfinitePay.':'Pagamento parcial automático temporariamente indisponível. Você pode combinar o Pix antecipado com a loja pelo WhatsApp; o restante será em dinheiro.';
+    notice.textContent=onlineAvailable?'Você será direcionado ao checkout seguro da InfinitePay. Pague o link apenas uma vez e volte ao site para conferir a confirmação.':'Pagamento parcial automático temporariamente indisponível. Você pode combinar o Pix antecipado com a loja pelo WhatsApp; o restante será em dinheiro.';
     manualBtn.hidden=onlineAvailable;
     update();
   };

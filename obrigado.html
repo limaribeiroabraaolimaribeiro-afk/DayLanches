@@ -132,6 +132,9 @@
         }
         retry.disabled=true;
         try{
+          const ref=params.get('order_nsu'),tx=params.get('transaction_nsu'),slug=params.get('slug')||params.get('invoice_slug');
+          if(ref==='SP-'+attempt.id&&tx&&slug){try{await fetch(WORKER_URL+'/split-payment/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_nsu:ref,transaction_nsu:tx,slug})});}catch(_){}}
+
           const {data,error}=await window.supabaseClient.rpc('split_public_state',{p_order:attempt.id,p_key:attempt.key});
           if(error||!data||data.order_number!==orderNumber)throw Error('Consulta indisponível');
           const parts=Array.isArray(data.parts)?data.parts:[];
