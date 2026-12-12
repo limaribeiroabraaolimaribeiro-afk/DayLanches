@@ -1,38 +1,212 @@
--- Staged schema: no existing order behavior changes until integration is enabled.
+-- Deploy only after the application and Worker pass integration tests.
+-- All values are integer centavos. Each order has exactly two allocations.
+begin;
+alter table public.orders add column if not exists split_plan jsonb;
+alter table public.orders add column if not exists split_summary jsonb;
+alter table public.orders add column if not exists split_link_claim uuid;
 create table public.order_payment_parts (
  id uuid primary key default gen_random_uuid(),
  order_id uuid not null references public.orders(id) on delete restrict,
- part_no smallint not null check (part_no in (1,2)),
- method text not null check (method in ('pix','card','cash')),
- channel text not null check (channel in ('online','delivery','pickup')),
- amount_cents bigint not null check (amount_cents > 0),
- status text not null default 'pending' check (status in ('pending','confirmed','cancelled','refunded')),
- confirmed_at timestamptz,
- confirmed_by uuid,
+ part_no smallint not null check(part_no in(1,2)),
+ method text not null check(method in('pix','card','cash','online')),
+ channel text not null check(channel in('online','delivery','pickup')),
+ amount_cents bigint not null check(amount_cents between 1 and 100000000),
+ status text not null default 'pending' check(status in('pending','confirmed','refunded','cancelled')),
+ confirmed_at timestamptz, confirmed_by uuid,
  provider_reference text unique,
- collected_by_driver uuid,
- remitted_at timestamptz,
- remitted_by uuid,
+ collected_by_driver uuid, remitted_at timestamptz, remitted_by uuid,
  created_at timestamptz not null default now(),
  unique(order_id,part_no),
- check (method <> 'cash' or channel <> 'online'),
- check (channel <> 'online' or amount_cents >= 200),
- check (status <> 'confirmed' or confirmed_at is not null),
- check (remitted_at is null or (status='confirmed' and collected_by_driver is not null and remitted_by is not null))
+ check(channel <> 'online' or (method <> 'cash' and amount_cents >= 200)),
+ check(method <> 'online' or (channel='online' and status='pending')),
+ check(status <> 'confirmed' or confirmed_at is not null),
+ check(remitted_at is null or (method='cash' and collected_by_driver is not null and remitted_by is not null))
 );
 alter table public.order_payment_parts enable row level security;
-revoke all on public.order_payment_parts from public, anon, authenticated;
+revoke all on public.order_payment_parts from public,anon,authenticated;
 grant select,insert,update on public.order_payment_parts to service_role;
-create function public.validate_order_payment_parts() returns trigger
-language plpgsql set search_path = '' as $$
-declare oid uuid; expected bigint; actual bigint; n integer; methods integer;
+-- Public clients can request a plan, not declare a payment received.
+create function public.split_validate_order() returns trigger language plpgsql set search_path='' as $$
+declare a jsonb; b jsonb; c bigint; d bigint; expected bigint;
 begin
- oid := case when tg_op='DELETE' then old.order_id else new.order_id end;
- if tg_op='UPDATE' and new.order_id<>old.order_id then raise exception 'Payment order is immutable'; end if;
- select round(total*100)::bigint into expected from public.orders where id=oid for update;
- select count(*),coalesce(sum(amount_cents),0),count(distinct method) into n,actual,methods from public.order_payment_parts where order_id=oid;
- if n<>2 or actual<>expected or methods<>2 then raise exception 'Invalid split payment allocation'; end if;
+ if tg_op='UPDATE' then
+   if current_user not in ('postgres','service_role','supabase_admin') and
+     (new.split_plan is distinct from old.split_plan or new.split_summary is distinct from old.split_summary or
+      new.split_link_claim is distinct from old.split_link_claim or
+      ((old.split_plan is not null or new.payment_method='split') and
+       (new.payment_method is distinct from old.payment_method or new.payment_status is distinct from old.payment_status or
+        new.paid_at is distinct from old.paid_at or new.paid_amount is distinct from old.paid_amount or
+        new.total is distinct from old.total or new.payment_provider is distinct from old.payment_provider or
+        new.payment_url is distinct from old.payment_url or new.capture_method is distinct from old.capture_method or
+        new.transaction_nsu is distinct from old.transaction_nsu or new.refund_amount is distinct from old.refund_amount or
+        new.status in ('cancelado','finalizado') and new.status is distinct from old.status and
+          (new.status='cancelado' or old.payment_status<>'pago')))) then
+      raise exception 'Use os controles de pagamento dividido' using errcode='42501';
+   end if;
+   return new;
+ end if;
+ if new.payment_method is distinct from 'split' then
+   if new.split_plan is not null or new.split_summary is not null or new.split_link_claim is not null then
+     raise exception 'Plano de pagamento inválido' using errcode='22023';
+   end if;
+   return new;
+ end if;
+ if new.order_source is distinct from 'site' or new.delivery_type not in ('delivery','pickup') or
+    new.checkout_key is null or jsonb_typeof(new.split_plan) is distinct from 'array' then
+    raise exception 'Plano inválido' using errcode='22023';
+ end if;
+ if jsonb_array_length(new.split_plan)<>2 then raise exception 'Informe duas parcelas' using errcode='22023'; end if;
+ a:=new.split_plan->0; b:=new.split_plan->1;
+ if jsonb_typeof(a->'amount_cents') is distinct from 'number' or jsonb_typeof(b->'amount_cents') is distinct from 'number'
+    or (a->>'amount_cents') !~ '^[0-9]{1,9}$' or (b->>'amount_cents') !~ '^[0-9]{1,9}$' then
+    raise exception 'Valores inválidos' using errcode='22023';
+ end if;
+ c:=(a->>'amount_cents')::bigint; d:=(b->>'amount_cents')::bigint; expected:=round(new.total*100)::bigint;
+ if expected is null or c<=0 or d<=0 or c+d<>expected or
+    a->>'method' is null or b->>'method' is null or a->>'method'=b->>'method' or
+    b->>'method' not in ('cash','pix','card') or
+    b->>'channel' is distinct from new.delivery_type then raise exception 'Divisão inválida' using errcode='22023'; end if;
+ if a->>'channel'='online' then
+   if c<200 or not ((a->>'method'='online' and b->>'method'='cash') or (a->>'method'='card' and b->>'method' in ('cash','pix'))) then
+    raise exception 'Combinação online inválida' using errcode='22023';
+   end if;
+   new.status:='aguardando_pagamento'; new.payment_status:='aguardando_pagamento';
+ else
+   if a->>'channel' is distinct from new.delivery_type or a->>'method' not in ('pix','card','cash') then
+     raise exception 'Combinação inválida' using errcode='22023';
+   end if;
+   new.status:='novo'; new.payment_status:='pagamento_na_entrega';
+ end if;
+ new.split_plan:=jsonb_build_array(jsonb_build_object('method',a->>'method','channel',a->>'channel','amount_cents',c),jsonb_build_object('method',b->>'method','channel',b->>'channel','amount_cents',d));
+ new.split_summary:=null; new.split_link_claim:=null; new.paid_at:=null; new.paid_amount:=0;
+ new.payment_provider:=null; new.payment_url:=null; new.capture_method:=null; new.transaction_nsu:=null;
+ new.receipt_url:=null; new.paid_by_user_id:=null; new.paid_by_email:=null;
+ new.refund_amount:=0; new.refunded_at:=null;
+ return new;
+end $$;
+revoke all on function public.split_validate_order() from public,anon,authenticated;
+create trigger split_validate_order before insert or update on public.orders for each row execute function public.split_validate_order();
+create function public.split_refresh(p_order uuid) returns void language plpgsql set search_path='' as $$
+declare s jsonb; paid bigint; pending_online boolean; n int;
+begin
+ select jsonb_agg(jsonb_build_object('part_no',part_no,'method',method,'channel',channel,'amount_cents',amount_cents,'status',status,'confirmed_at',confirmed_at,'collected_by_driver',collected_by_driver,'remitted_at',remitted_at) order by part_no),
+ coalesce(sum(amount_cents) filter(where status='confirmed'),0),
+ coalesce(bool_or(channel='online' and status='pending'),false),count(*) filter(where status='confirmed')
+ into s,paid,pending_online,n from public.order_payment_parts where order_id=p_order;
+ update public.orders set split_summary=s, paid_amount=paid::numeric/100,
+ payment_status=case when n=2 then 'pago' when n=1 then 'parcialmente_pago' when pending_online then 'aguardando_pagamento' else 'pagamento_na_entrega' end,
+ paid_at=case when n=2 then coalesce(paid_at,now()) else null end,
+ status=case when status='aguardando_pagamento' and not pending_online then 'novo' else status end,
+ updated_at=now() where id=p_order;
+end $$;
+revoke all on function public.split_refresh(uuid) from public,anon,authenticated;
+create function public.split_init_order() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ insert into public.order_payment_parts(order_id,part_no,method,channel,amount_cents)
+ select new.id,ordinality::smallint,v->>'method',v->>'channel',(v->>'amount_cents')::bigint
+ from jsonb_array_elements(new.split_plan) with ordinality as q(v,ordinality);
+ perform public.split_refresh(new.id);
  return null;
 end $$;
-revoke all on function public.validate_order_payment_parts() from public, anon, authenticated;
-create constraint trigger order_payment_parts_balance after insert or update or delete on public.order_payment_parts deferrable initially deferred for each row execute function public.validate_order_payment_parts();
+revoke all on function public.split_init_order() from public,anon,authenticated;
+create trigger split_init_order after insert on public.orders for each row when(new.payment_method='split') execute function public.split_init_order();
+create function public.split_claim_link(p_order uuid,p_key uuid) returns jsonb language plpgsql security definer set search_path='' as $$
+declare o public.orders%rowtype; a public.order_payment_parts%rowtype; claim uuid;
+begin
+ select * into o from public.orders where id=p_order and checkout_key=p_key and payment_method='split' for update;
+ if not found or o.status is distinct from 'aguardando_pagamento' then raise exception 'Pedido indisponível'; end if;
+ select * into a from public.order_payment_parts where order_id=o.id and channel='online' and status='pending';
+ if not found then raise exception 'Parcela indisponível'; end if;
+ if o.payment_url is not null then return jsonb_build_object('url',o.payment_url); end if;
+ if o.split_link_claim is not null then return jsonb_build_object('pending',true); end if;
+ claim:=gen_random_uuid(); update public.orders set split_link_claim=claim where id=o.id;
+ return jsonb_build_object('claim',claim,'amount_cents',a.amount_cents,'method',a.method,'order_number',o.order_number);
+end $$;
+revoke all on function public.split_claim_link(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.split_claim_link(uuid,uuid) to service_role;
+create function public.split_store_link(p_order uuid,p_claim uuid,p_url text) returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if p_url is null or p_url !~ '^https://[a-zA-Z0-9.-]+/' then raise exception 'URL inválida'; end if;
+ update public.orders set payment_url=p_url where id=p_order and split_link_claim=p_claim and payment_url is null and payment_method='split';
+ return found;
+end $$;
+revoke all on function public.split_store_link(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.split_store_link(uuid,uuid,text) to service_role;
+create function public.split_confirm_online(p_order uuid,p_amount bigint,p_method text,p_ref text) returns boolean language plpgsql security definer set search_path='' as $$
+declare o public.orders%rowtype; a public.order_payment_parts%rowtype;
+begin
+ select * into o from public.orders where id=p_order and payment_method='split' for update;
+ if not found or o.status='cancelado' or o.split_link_claim is null then raise exception 'Pedido indisponível'; end if;
+ select * into a from public.order_payment_parts where order_id=p_order and channel='online' for update;
+ if not found or p_amount is distinct from a.amount_cents or p_method is null or p_method not in ('pix','card') or nullif(btrim(p_ref),'') is null then raise exception 'Pagamento divergente'; end if;
+ if a.status='confirmed' then
+   if a.provider_reference=p_ref and a.method=p_method then return true; end if;
+   raise exception 'Segunda transação exige conciliação';
+ end if;
+ if a.status<>'pending' or (a.method<>'online' and a.method<>p_method) then raise exception 'Método divergente'; end if;
+ update public.order_payment_parts set status='confirmed',confirmed_at=now(),method=p_method,provider_reference=p_ref where id=a.id;
+ perform public.split_refresh(p_order); return true;
+end $$;
+revoke all on function public.split_confirm_online(uuid,bigint,text,text) from public,anon,authenticated;
+grant execute on function public.split_confirm_online(uuid,bigint,text,text) to service_role;
+create function public.split_confirm_manual(p_order uuid,p_part smallint,p_driver_cash boolean default false) returns boolean language plpgsql security definer set search_path='' as $$
+declare o public.orders%rowtype; a public.order_payment_parts%rowtype;
+begin
+ if not public.cash_can_operate() then raise exception 'Não autorizado' using errcode='42501'; end if;
+ select * into o from public.orders where id=p_order and payment_method='split' for update;
+ if not found or o.status='cancelado' then raise exception 'Pedido indisponível'; end if;
+ select * into a from public.order_payment_parts where order_id=p_order and part_no=p_part for update;
+ if not found or a.channel='online' then raise exception 'Confirme via InfinitePay'; end if;
+ if a.status='confirmed' then return true; end if;
+ if a.status<>'pending' then raise exception 'Parcela indisponível'; end if;
+ if p_driver_cash and (a.method<>'cash' or a.channel<>'delivery' or o.driver_id is null) then raise exception 'Entregador não atribuído'; end if;
+ update public.order_payment_parts set status='confirmed',confirmed_at=now(),confirmed_by=auth.uid(),collected_by_driver=case when p_driver_cash then o.driver_id else null end where id=a.id;
+ perform public.split_refresh(p_order); return true;
+end $$;
+revoke all on function public.split_confirm_manual(uuid,smallint,boolean) from public,anon;
+grant execute on function public.split_confirm_manual(uuid,smallint,boolean) to authenticated;
+create function public.split_remit_cash(p_order uuid,p_part smallint) returns boolean language plpgsql security definer set search_path='' as $$
+declare a public.order_payment_parts%rowtype;
+begin
+ if not public.cash_can_operate() then raise exception 'Não autorizado' using errcode='42501'; end if;
+ perform 1 from public.orders where id=p_order and payment_method='split' for update;
+ if not found then raise exception 'Pedido indisponível'; end if;
+ select * into a from public.order_payment_parts where order_id=p_order and part_no=p_part for update;
+ if not found or a.status<>'confirmed' or a.method<>'cash' or a.collected_by_driver is null then raise exception 'Repasse inválido'; end if;
+ if a.remitted_at is not null then return true; end if;
+ update public.order_payment_parts set remitted_at=now(),remitted_by=auth.uid() where id=a.id;
+ perform public.split_refresh(p_order); return true;
+end $$;
+revoke all on function public.split_remit_cash(uuid,smallint) from public,anon;
+grant execute on function public.split_remit_cash(uuid,smallint) to authenticated;
+create function public.split_cancel_unpaid(p_order uuid) returns boolean language plpgsql security definer set search_path='' as $$
+declare o public.orders%rowtype;
+begin
+ if not public.cash_can_operate() then raise exception 'Não autorizado' using errcode='42501'; end if;
+ select * into o from public.orders where id=p_order and payment_method='split' for update;
+ if not found or o.split_link_claim is not null or exists(select 1 from public.order_payment_parts where order_id=p_order and status='confirmed') then raise exception 'Necessária conciliação antes de cancelar'; end if;
+ update public.order_payment_parts set status='cancelled',method=case when method='online' then 'pix' else method end where order_id=p_order;
+ perform public.split_refresh(p_order);
+ update public.orders set status='cancelado',payment_status='cancelado',cancelled_at=now(),cancelled_by_user_id=auth.uid() where id=p_order;
+ return true;
+end $$;
+revoke all on function public.split_cancel_unpaid(uuid) from public,anon;
+grant execute on function public.split_cancel_unpaid(uuid) to authenticated;
+-- Only managers can obtain aggregate cash totals.
+create function public.split_receipt_totals(p_start timestamptz,p_end timestamptz)
+returns table(cash numeric,pix numeric,card numeric,online numeric,driver_cash_pending numeric)
+language plpgsql stable security definer set search_path='' as $$
+begin
+ if not public.cash_can_view_financials() then raise exception 'Não autorizado' using errcode='42501'; end if;
+ return query select
+ coalesce(sum(amount_cents) filter(where method='cash' and coalesce(remitted_at,case when collected_by_driver is null then confirmed_at end)>=p_start and coalesce(remitted_at,case when collected_by_driver is null then confirmed_at end)<p_end),0)::numeric/100,
+ coalesce(sum(amount_cents) filter(where method='pix' and channel<>'online' and confirmed_at>=p_start and confirmed_at<p_end),0)::numeric/100,
+ coalesce(sum(amount_cents) filter(where method='card' and channel<>'online' and confirmed_at>=p_start and confirmed_at<p_end),0)::numeric/100,
+ coalesce(sum(amount_cents) filter(where channel='online' and confirmed_at>=p_start and confirmed_at<p_end),0)::numeric/100,
+ coalesce(sum(amount_cents) filter(where collected_by_driver is not null and remitted_at is null),0)::numeric/100
+ from public.order_payment_parts where status='confirmed';
+end $$;
+revoke all on function public.split_receipt_totals(timestamptz,timestamptz) from public,anon;
+grant execute on function public.split_receipt_totals(timestamptz,timestamptz) to authenticated;
+notify pgrst,'reload schema';
+commit;
