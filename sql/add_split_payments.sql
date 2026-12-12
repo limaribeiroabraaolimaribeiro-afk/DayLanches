@@ -3,6 +3,7 @@
 begin;
 alter table public.orders
   add column if not exists split_online_cents integer,
+  add column if not exists split_checkout_claimed_at timestamptz,
   add column if not exists split_balance_method text,
   add column if not exists split_online_confirmed_at timestamptz,
   add column if not exists split_balance_received_at timestamptz,
@@ -12,10 +13,10 @@ alter table public.orders
 alter table public.orders add constraint orders_split_plan_valid check (
   (split_online_cents is null and split_balance_method is null and split_online_confirmed_at is null
     and split_balance_received_at is null and split_balance_received_by is null
-    and split_cash_remitted_at is null and split_cash_remitted_by is null)
+    and split_cash_remitted_at is null and split_cash_remitted_by is null and split_checkout_claimed_at is null)
   or
   (payment_method = 'split' and order_source = 'site'
-    and split_online_cents is not null and split_online_cents >= 200
+    and checkout_key is not null and split_online_cents is not null and split_online_cents >= 200
     and total is not null and total * 100 = round(total * 100)
     and split_online_cents < total * 100
     and split_balance_method is not null
@@ -32,12 +33,15 @@ alter table public.orders add constraint orders_split_method_requires_plan check
   payment_method is distinct from 'split' or split_online_cents is not null
 );
 
+create unique index if not exists orders_split_checkout_unique on public.orders (checkout_key) where split_online_cents is not null;
+create unique index if not exists orders_split_transaction_unique on public.orders (transaction_nsu) where split_online_cents is not null and transaction_nsu is not null;
+
 create or replace function public.guard_split_order_payment()
 returns trigger language plpgsql set search_path = '' as $$
 begin
   if TG_OP = 'INSERT' then
     if new.split_online_cents is not null and
-      (new.split_online_confirmed_at is not null or new.split_balance_received_at is not null
+      (new.split_checkout_claimed_at is not null or new.split_online_confirmed_at is not null or new.split_balance_received_at is not null
        or new.split_cash_remitted_at is not null or new.paid_at is not null
        or new.paid_amount is not null or new.capture_method is not null
        or new.transaction_nsu is not null or new.receipt_url is not null
@@ -51,10 +55,17 @@ begin
   if old.split_online_cents is null and new.split_online_cents is null then return new; end if;
   if old.split_online_cents is distinct from new.split_online_cents
      or old.split_balance_method is distinct from new.split_balance_method
+     or old.checkout_key is distinct from new.checkout_key
+     or old.order_number is distinct from new.order_number
      or old.total is distinct from new.total
      or old.payment_method is distinct from new.payment_method
      or old.order_source is distinct from new.order_source then
     raise exception 'Plano de pagamento imutável; use fluxo de ajuste autorizado' using errcode='23514';
+  end if;
+  if old.split_checkout_claimed_at is distinct from new.split_checkout_claimed_at or old.payment_url is distinct from new.payment_url then
+    if current_user not in ('service_role','postgres') or old.split_online_confirmed_at is not null then
+      raise exception 'Apenas o servidor cria a cobrança' using errcode='42501';
+    end if;
   end if;
   if old.split_online_confirmed_at is distinct from new.split_online_confirmed_at
      or old.transaction_nsu is distinct from new.transaction_nsu
