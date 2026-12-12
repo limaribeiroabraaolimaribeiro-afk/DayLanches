@@ -191,9 +191,9 @@ export default {
 ══════════════════════════════════════════════════════════ */
 /* Split payments are isolated from the legacy full-order checkout. */
 const splitUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function splitCheckoutEnabled(env) { return env.SPLIT_ONLINE_ENABLED === 'true' && Boolean(env.INFINITEPAY_CHECKOUT_API_KEY); }
+function splitCheckoutEnabled(env) { return env.SPLIT_ONLINE_ENABLED !== 'false' && Boolean(env.INFINITEPAY_HANDLE || env.INFINITEPAY_CHECKOUT_API_KEY); }
 function splitProviderHeaders(env) {
-  return {'Content-Type':'application/json','X-Api-Key':env.INFINITEPAY_CHECKOUT_API_KEY};
+  return {'Content-Type':'application/json',...(env.INFINITEPAY_CHECKOUT_API_KEY?{'X-Api-Key':env.INFINITEPAY_CHECKOUT_API_KEY}:{})};
 }
 async function handleSplitCreate(request,env){
   if(!splitCheckoutEnabled(env)) return json({error:'Pagamento parcial online indisponível. Contate a loja.'},503);
@@ -206,11 +206,11 @@ async function handleSplitCreate(request,env){
     const part=claim.data;
     if(part.url)return json({checkoutUrl:part.url});
     if(part.pending)return json({error:'Geração de cobrança já solicitada. Se persistir, contate a loja.'},409);
-    if(!part.claim||!Number.isSafeInteger(part.amount_cents)||part.amount_cents<200||!['online','card'].includes(part.method))return json({error:'Parcela inválida'},422);
+    if(!part.claim||!Number.isSafeInteger(part.amount_cents)||part.amount_cents<200||part.method!=='online')return json({error:'Parcela inválida'},422);
     const webhook=new URL(request.url);webhook.pathname='/split-payment/webhook';webhook.search='';
     const redirect=new URL('/obrigado.html',env.SITE_URL||'https://www.daylanches.com.br');redirect.searchParams.set('pedido',part.order_number);redirect.searchParams.set('split','1');
-    const options={single_payment:true,require_delivery_address:false,valid_until:new Date(Date.now()+30*60*1000).toISOString(),payment_methods_enabled:part.method==='card'?['credit_card']:['credit_card','pix']};
-    const provider=await fetch('https://api.checkout.infinitepay.io/links',{method:'POST',headers:splitProviderHeaders(env),body:JSON.stringify({handle:env.INFINITEPAY_HANDLE,order_nsu:'SP-'+orderId,items:[{quantity:1,price:part.amount_cents,description:'Parcela do pedido Day Lanches'}],redirect_url:redirect.toString(),webhook_url:webhook.toString(),options})});
+    const options=env.INFINITEPAY_CHECKOUT_API_KEY?{single_payment:true,require_delivery_address:false,valid_until:new Date(Date.now()+30*60*1000).toISOString(),payment_methods_enabled:['credit_card','pix']}:null;
+    const provider=await fetch('https://api.checkout.infinitepay.io/links',{method:'POST',headers:splitProviderHeaders(env),body:JSON.stringify({handle:env.INFINITEPAY_HANDLE,order_nsu:'SP-'+orderId,items:[{quantity:1,price:part.amount_cents,description:'Parcela do pedido Day Lanches'}],redirect_url:redirect.toString(),webhook_url:webhook.toString(),...(options?{options}:{})})});
     if(!provider.ok)return json({error:'A cobrança exige revisão da loja. Não repita o pagamento.'},502);
     const data=await provider.json();const url=data.url||data.payment_url||data.link||data.checkout_url;
     let parsed;try{parsed=new URL(url);}catch(_){return json({error:'Link inválido. Contate a loja.'},502);}
@@ -221,7 +221,7 @@ async function handleSplitCreate(request,env){
   }catch(e){console.error('[split] create failed',String(e?.message||e));return json({error:'Não foi possível iniciar a cobrança. Contate a loja.'},502);}
 }
 async function handleSplitWebhook(request,env){
-  if(!env.INFINITEPAY_CHECKOUT_API_KEY)return json({error:'Integração indisponível'},503);
+  if(!env.INFINITEPAY_HANDLE&&!env.INFINITEPAY_CHECKOUT_API_KEY)return json({error:'Integração indisponível'},503);
   let body;try{body=await request.json();}catch(_){return json({error:'JSON inválido'},400);}
   const ref=body?.order_nsu,transaction=body?.transaction_nsu,slug=body?.invoice_slug||body?.slug;
   if(typeof ref!=='string'||!ref.startsWith('SP-')||!splitUuid.test(ref.slice(3))||typeof transaction!=='string'||!transaction||transaction.length>200||typeof slug!=='string'||!slug||slug.length>200)return json({error:'Evento inválido'},400);
@@ -231,8 +231,8 @@ async function handleSplitWebhook(request,env){
     const result=await checked.json();if(result.success!==true||result.paid!==true)return json({error:'Pagamento não confirmado'},400);
     const method=result.capture_method==='pix'?'pix':result.capture_method==='credit_card'?'card':null;
     if(!method||!Number.isSafeInteger(result.amount)||result.amount<200||!Number.isSafeInteger(result.paid_amount)||result.paid_amount<result.amount)return json({error:'Pagamento divergente'},422);
-    const confirmed=await sbRpc(env,'split_confirm_online',{p_order:ref.slice(3),p_amount:result.amount,p_method:method,p_ref:transaction});
-    if(!confirmed.ok||confirmed.data!==true)return json({error:'Pagamento exige conciliação'},409);
+    const confirmed=await sbRpc(env,'split_accept_verified_payment',{p_order:ref.slice(3),p_amount:result.amount,p_paid_amount:result.paid_amount,p_method:method,p_ref:transaction});
+    if(!confirmed.ok||!['confirmed','already_confirmed','duplicate'].includes(confirmed.data))return json({error:'Pagamento exige conciliação'},409);
     return json({ok:true});
   }catch(e){console.error('[split] confirmation failed',String(e?.message||e));return json({error:'Falha de confirmação'},502);}
 }
