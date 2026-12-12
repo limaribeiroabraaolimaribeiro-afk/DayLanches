@@ -47,7 +47,7 @@
         if(Math.round(Number(getTotal())*100)!==total||!validateCartFulfillment()||!validateFreightQuote())throw Error('O pedido mudou. Volte e confira o carrinho.');
         if(!crypto.randomUUID)throw Error('Navegador sem suporte seguro. Abra o site em outro navegador.');
         const id=crypto.randomUUID(),key=crypto.randomUUID(),number='DL-SP-'+id.slice(0,12).toUpperCase();
-        attempt={id,key,number,plan,total,payload:orderData(plan,{id,key,number})};
+        attempt={id,key,number,plan,total,payload:orderData(plan,{id,key,number}),cartSnapshot:localStorage.getItem('daylanches_cart')};
         if(!plan.some(p=>p.channel==='online'))attempt.payload.notes=[attempt.payload.notes,'Solicitado Pix antecipado pelo WhatsApp; confirmar recebimento real na gestão. Restante em dinheiro.'].filter(Boolean).join('\n');
         persist();
       }
@@ -60,7 +60,9 @@
         const res=await fetch(WORKER_URL+'/split-payment/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId:attempt.id,checkoutKey:attempt.key})});
         const result=await res.json();if(!res.ok||!result.checkoutUrl)throw Error(result.error||'Não foi possível iniciar o pagamento. Fale com a loja.');
         localStorage.setItem('lastOrderNumber',attempt.number);localStorage.setItem('lastOrderMethod','split');
-        window.location.assign(result.checkoutUrl);return;
+        const checkoutUrl=new URL(result.checkoutUrl);
+        if(checkoutUrl.protocol!=='https:'||!(checkoutUrl.hostname==='infinitepay.io'||checkoutUrl.hostname.endsWith('.infinitepay.io')))throw Error('Endereço de pagamento inválido.');
+        window.location.assign(checkoutUrl.href);return;
       }
       finishManual(status);
     }catch(e){if(error)error.textContent=e?.message||'Falha ao registrar pedido. Tente novamente.';else showToast('Não foi possível registrar o pedido.');}
