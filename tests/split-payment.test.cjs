@@ -1,0 +1,14 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.join(__dirname,'..');
+const src=fs.readFileSync(path.join(root,'gestao.js'),'utf8');
+const chunk=src.slice(src.indexOf('const SPLIT_METHOD_LABELS='),src.indexOf('function splitPaymentDetails('));
+const lib=new Function('fmt','isOnlinePayment',chunk+'\nreturn {splitPaid,splitPending,splitReceiptBuckets,paymentBucketTotal,paymentMatches};')(n=>n.toFixed(2),o=>o.payment_method==='online');
+const order=()=>({payment_method:'split',total:85,split_summary:[{part_no:1,method:'pix',channel:'online',amount_cents:5000,status:'confirmed',confirmed_at:'2026-12-12T20:00:00Z'},{part_no:2,method:'cash',channel:'delivery',amount_cents:3500,status:'pending'}]});
+const range=[new Date('2026-12-12T19:00:00Z'),new Date('2026-12-12T23:00:00Z')];
+test('partial receipt and balance',()=>{const o=order();assert.equal(lib.splitPaid(o),50);assert.equal(lib.splitPending(o),35);assert.equal(lib.splitReceiptBuckets(o,range).cash,0)});
+test('driver custody and next shift remittance',()=>{const o=order();Object.assign(o.split_summary[1],{status:'confirmed',confirmed_at:'2026-12-12T21:00:00Z',collected_by_driver:'driver'});assert.equal(lib.splitPending(o),0);assert.equal(lib.splitReceiptBuckets(o).cash,0);assert.equal(lib.splitReceiptBuckets(o).driver,35);o.split_summary[1].remitted_at='2026-12-13T02:00:00Z';assert.equal(lib.splitReceiptBuckets(o,range).cash,0);assert.equal(lib.splitReceiptBuckets(o,[new Date('2026-12-13T00:00:00Z'),new Date('2026-12-13T03:00:00Z')]).cash,35);assert.equal(lib.splitReceiptBuckets(o).driver,0);assert.equal(lib.paymentBucketTotal([o],'online'),50);assert.equal(lib.paymentBucketTotal([o],'cash'),35)});
+test('filters match both modalities',()=>{const o=order();for(const f of ['split','online','dinheiro'])assert.equal(lib.paymentMatches(o,f),true)});
+test('syntax of changed scripts',()=>{for(const f of ['script.js','split-payments.js','gestao.js','worker/index.js','print-agent/src/receipt-template.js']){const source=fs.readFileSync(path.join(root,f),'utf8').replace(/export default\s+\{/,'const worker = {').replace(/export\s+(?=function|const|let|class)/g,'');assert.doesNotThrow(()=>new Function(source),f)}});
