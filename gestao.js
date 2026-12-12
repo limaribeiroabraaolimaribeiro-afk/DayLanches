@@ -1633,11 +1633,18 @@ async function updateOrderStatus(id, status) {
 
 let _payModalResolve = null;
 let _payModalMethod  = '';
+let _payModalOrder = null;
+const _pdvPayInFlight = new Set();
 
-function openPayMethodModal() {
+function openPayMethodModal(order = null) {
   return new Promise(resolve => {
     _payModalResolve = resolve;
     _payModalMethod  = '';
+    _payModalOrder = order;
+    const splitBtn=elid('pay-modal-split-option'), split=elid('pay-modal-split-form');
+    if(splitBtn)splitBtn.hidden=!(order?.order_source==='balcao' && ['balcao','delivery'].includes(order.delivery_type) && Number(order.total)>=0.02 && !isPaidOrder(order) && !order.deleted_at && order.status!=='cancelado');
+    if(split)split.hidden=true;
+    elid('pay-split-first').value='pix';elid('pay-split-second').value='cash';elid('pay-split-value').value='';elid('pay-split-holder').value='';elid('pay-split-received').checked=false;
     const ov = elid('pay-method-overlay');
     ov.style.display = 'flex';
     document.querySelectorAll('.pay-modal-btn').forEach(b => b.classList.remove('active'));
@@ -1647,16 +1654,51 @@ function openPayMethodModal() {
 }
 
 function selectPayModalMethod(method) {
+  if(method==='split' && elid('pay-modal-split-option')?.hidden)return;
   _payModalMethod = method;
   document.querySelectorAll('.pay-modal-btn').forEach(b => b.classList.toggle('active', b.dataset.pay === method));
   const confirmBtn = elid('pay-modal-confirm');
+  elid('pay-modal-split-form').hidden=method!=='split';
+  if(method==='split'){refreshPdvSplitModal();return;}
   if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.classList.remove('disabled'); }
 }
 
+function parsePdvSplitCents(raw){
+  const v=String(raw||'').trim().replace(',','.');
+  if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(v))return NaN;
+  const [whole,fraction='']=v.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
+function readPdvSplitModal(){
+  const o=_payModalOrder;
+  const total=Math.round(Number(o?.total||0)*100),first=parsePdvSplitCents(elid('pay-split-value').value);
+  const m1=elid('pay-split-first').value,m2=elid('pay-split-second').value;
+  const hasCash=[m1,m2].includes('cash'),delivery=o?.delivery_type==='delivery',holder=delivery&&hasCash?elid('pay-split-holder').value:'store';
+  const valid=Number.isSafeInteger(total)&&Number.isSafeInteger(first)&&first>0&&first<total&&['pix','card','cash'].includes(m1)&&['pix','card','cash'].includes(m2)&&m1!==m2&&['store','driver'].includes(holder)&&(holder!=='driver'||!!o?.driver_id);
+  return {total,first,m1,m2,holder,valid,hasCash,delivery};
+}
+function refreshPdvSplitModal(){
+  if(_payModalMethod!=='split')return;
+  const a=readPdvSplitModal();
+  elid('pay-split-total').textContent='R$ '+fmt(a.total/100);
+  elid('pay-split-rest').textContent='R$ '+fmt((Number.isSafeInteger(a.first)&&a.first>0&&a.first<a.total?a.total-a.first:a.total)/100);
+  elid('pay-split-holder-wrap').hidden=!(a.delivery&&a.hasCash);
+  elid('pay-split-driver-option').disabled=!_payModalOrder?.driver_id;
+  elid('pay-split-error').textContent=a.m1===a.m2?'Selecione meios diferentes.':elid('pay-split-value').value&&!(a.first>0&&a.first<a.total)?'Informe um valor maior que zero e menor que o total.':a.holder==='driver'&&!_payModalOrder?.driver_id?'Atribua um entregador antes de confirmar.':'';
+  const btn=elid('pay-modal-confirm'),enabled=a.valid&&elid('pay-split-received').checked;
+  btn.disabled=!enabled;btn.classList.toggle('disabled',!enabled);
+}
+window.refreshPdvSplitModal=refreshPdvSplitModal;
+
 function confirmPayModal() {
   if (!_payModalMethod) return;
+  let result=_payModalMethod;
+  if(result==='split'){
+    const a=readPdvSplitModal();if(!a.valid||!elid('pay-split-received').checked)return;
+    result={type:'split',...a};
+  }
   elid('pay-method-overlay').style.display = 'none';
-  if (_payModalResolve) _payModalResolve(_payModalMethod);
+  if (_payModalResolve) _payModalResolve(result);
   _payModalResolve = null;
 }
 
@@ -1668,8 +1710,23 @@ function cancelPayModal() {
 
 async function confirmMarkAsPaid(id) {
   if(isSplitOrder(gs.orders.find(o=>o.id===id))){await openOrderDetailModal(id);return;}
-  const method = await openPayMethodModal();
+  const existing=gs.orders.find(o=>o.id===id);
+  if(!existing||existing.deleted_at||isPaidOrder(existing)||_pdvPayInFlight.has(id))return;
+  const method = await openPayMethodModal(existing);
   if (!method) return;
+  if(method.type==='split'){
+    if(_pdvPayInFlight.has(id))return;
+    _pdvPayInFlight.add(id);
+    try{
+      const {data,error}=await getSb().rpc('pdv_confirm_split_payment',{p_order:id,p_total_cents:method.total,p_first_method:method.m1,p_first_cents:method.first,p_second_method:method.m2,p_cash_holder:method.holder});
+      if(error||data!==true){toast(error?.message||'Não foi possível confirmar as duas parcelas.',true);await loadOrders();return;}
+      toast('Pagamento dividido confirmado.');
+      logAuditAction('mark_paid','order',id,existing.order_number,null,{payment_method:'split',first_method:method.m1,first_cents:method.first,second_method:method.m2,second_cents:method.total-method.first,cash_holder:method.holder});
+      await loadOrders();if(pdv.initialized){pdvRenderMesas();pdvExitTableViewIfStale();}
+    }catch(e){toast('Não foi possível confirmar. Atualize o pedido antes de repetir.',true);await loadOrders();}
+    finally{_pdvPayInFlight.delete(id);}
+    return;
+  }
 
   const actor = getCurrentActor();
   const now = new Date().toISOString();
@@ -6254,6 +6311,8 @@ function pdvSetOrderType(type) {
   if (!isDelivery) {
     pdv.tableNumber = null;
     pdv.paymentMethod = null;
+    if(elid('pdv-split-value'))elid('pdv-split-value').value='';
+    refreshPdvDeliverySplit();
     document.querySelectorAll('#pdv-payment-method-grid .pdv-pay-btn').forEach(b => b.classList.remove('active'));
     ['pdv-customer-phone', 'pdv-delivery-fee'].forEach(id => { const el = elid(id); if (el) el.value = ''; });
     pdvRenderMesas();
@@ -6267,7 +6326,24 @@ function pdvSelectPaymentMethod(method) {
   document.querySelectorAll('#pdv-payment-method-grid .pdv-pay-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.pay === method);
   });
+  refreshPdvDeliverySplit();
 }
+
+function readPdvDeliverySplit(total){
+  const cents=Math.round(Number(total)*100),first=parsePdvSplitCents(elid('pdv-split-value')?.value);
+  const m1=elid('pdv-split-first')?.value,m2=elid('pdv-split-second')?.value;
+  const valid=Number.isSafeInteger(cents)&&Number.isSafeInteger(first)&&first>0&&first<cents&&['pix','card','cash'].includes(m1)&&['pix','card','cash'].includes(m2)&&m1!==m2;
+  return {valid,cents,first,m1,m2,plan:valid?[{method:m1,channel:'delivery',amount_cents:first},{method:m2,channel:'delivery',amount_cents:cents-first}]:null};
+}
+function refreshPdvDeliverySplit(){
+  const wrap=elid('pdv-split-plan');if(!wrap)return;
+  const active=pdv.orderType==='delivery'&&pdv.paymentMethod==='split';
+  wrap.hidden=!active;if(!active)return;
+  const total=pdv.cart.reduce((s,i)=>s+i.total,0)+pdvGetDeliveryFee(),a=readPdvDeliverySplit(total);
+  elid('pdv-split-rest').textContent='R$ '+fmt((a.valid?a.cents-a.first:Math.max(0,a.cents))/100);
+  elid('pdv-split-error').textContent=a.m1===a.m2?'Selecione dois meios diferentes.':elid('pdv-split-value').value&&!a.valid?'Confira o valor da primeira parcela.':'';
+}
+window.refreshPdvDeliverySplit=refreshPdvDeliverySplit;
 
 function pdvFormatPhone(input) {
   let v = input.value.replace(/\D/g, '').substring(0, 11);
@@ -6299,6 +6375,7 @@ function pdvHighlightError(input) {
 
 function pdvRenderCart() {
   const adding = pdv.mode === 'adding';
+  if(!adding)refreshPdvDeliverySplit();
   const cart = pdvActiveCart();
   const wrap = elid(adding ? 'pdv-table-addcart-items' : 'pdv-cart-items');
   if (!wrap) return;
@@ -6408,6 +6485,8 @@ async function pdvSave() {
     if (!pdv.tableNumber) { toast('Selecione a mesa do cliente.', true); return; }
   }
 
+  const splitSelection=isDelivery&&pdv.paymentMethod==='split'?readPdvDeliverySplit(pdv.cart.reduce((sum,c)=>sum+c.total,0)+fee):null;
+  if(splitSelection&&!splitSelection.valid){toast('Confira os dois meios e valores do pagamento dividido.',true);return;}
   const btn = elid('pdv-btn-save');
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...'; }
 
@@ -6453,6 +6532,7 @@ async function pdvSave() {
     handled_by_email: actor.email,
   };
 
+  if(splitSelection){orderData.checkout_key=crypto.randomUUID();orderData.split_plan=splitSelection.plan;orderData.payment_status='pagamento_na_entrega';}
   console.log('[PDV] Payload pedido:', orderData);
 
   try {
@@ -6489,7 +6569,7 @@ async function pdvSave() {
       return;
     }
 
-    gs.orders.unshift(data);
+    if(splitSelection){await loadOrders();}else gs.orders.unshift(data);
     gs.seenOrderIds.add(data.id);
     saveSeenOrderIds();
     updateOrderFilterCounts();
