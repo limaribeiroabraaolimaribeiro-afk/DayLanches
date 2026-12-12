@@ -3294,22 +3294,24 @@ function isStoreOpenNow(scheduleText) {
      com hoje (America/Sao_Paulo) e os dois horários existirem e formarem um
      intervalo válido (fim depois do início — este projeto não tem suporte a
      virada de meia-noite em horário nenhum, então não inventamos isso aqui). */
-  const manualOpenDate = special?.open === true ? todayISO : storeConfig?.manual_open_date || null;
-  const from = special?.open === true ? special.from : storeConfig?.manual_open_from;
-  const to = special?.open === true ? special.to : storeConfig?.manual_open_to;
+  const todayManual = storeConfig?.manual_open_date === todayISO && storeConfig?.manual_open_from && storeConfig?.manual_open_to && toMinutes(storeConfig.manual_open_to) > toMinutes(storeConfig.manual_open_from);
+  const activeSpecial = !todayManual || manualClosed ? special : null;
+  const manualOpenDate = activeSpecial?.open === true ? todayISO : storeConfig?.manual_open_date || null;
+  const from = activeSpecial?.open === true ? activeSpecial.from : storeConfig?.manual_open_from;
+  const to = activeSpecial?.open === true ? activeSpecial.to : storeConfig?.manual_open_to;
   const manualOpenFromMin = from != null ? toMinutes(from) : null;
   const manualOpenToMin = to != null ? toMinutes(to) : null;
   const manualOpen = !manualClosed
     && !!manualOpenDate && manualOpenDate === todayISO
     && manualOpenFromMin != null && manualOpenToMin != null && manualOpenToMin > manualOpenFromMin;
-  const manualOpenMessage = manualOpen && !special ? (storeConfig?.manual_open_message || '').trim() : '';
+  const manualOpenMessage = manualOpen && !activeSpecial ? (storeConfig?.manual_open_message || '').trim() : '';
   const manualOpenPhase = !manualOpen ? null : (cur < manualOpenFromMin ? 'before' : (cur < manualOpenToMin ? 'during' : 'after'));
 
   const isOpen = manualClosed ? false : (manualOpen ? manualOpenPhase === 'during' : scheduleOpen);
 
   return {
     isOpen,
-    special,
+    special: activeSpecial,
     manualClosed,
     manualClosedMessage,
     manualOpen,
@@ -3387,7 +3389,7 @@ function updateStoreStatus() {
   const rowsEl  = el('menu-hours-rows');
   const modalHoursEl = el('closed-modal-hours');
 
-  const rows = status.special ? storeConfig.special_hours.filter(e => e.end >= getSaoPauloDateISO()).map(e => ({label: e.label, open: e.open === true, timeLabel: e.open === true ? e.from + ' – ' + e.to : 'Fechado'})) : groupScheduleRows(weekMap);
+  const rows = status.special ? storeConfig.special_hours.filter(e => e.end >= getSaoPauloDateISO()).map(e => ({label: e.label, open: e.open === true, timeLabel: e.open === true ? e.from + ' – ' + e.to : 'Fechado'})) : status.manualOpen ? [{label:'Hoje — abertura excepcional',open:true,timeLabel: status.manualOpenFrom + ' – ' + status.manualOpenTo}, ...groupScheduleRows(weekMap)] : groupScheduleRows(weekMap);
   const openRows  = rows.filter(r => r.open);
   const openSummary = openRows
     .map(r => `${r.label} das ${r.timeLabel.replace(' – ', ' às ')}`)
