@@ -2607,7 +2607,7 @@ a { text-decoration: none; color: inherit; }
 .split-screen { position:fixed; inset:0; z-index:2000; background:#fff; color:var(--text); display:flex; flex-direction:column; height:100vh; height:100dvh; width:100%; overflow:hidden; }
 .split-header { display:flex; align-items:center; gap:12px; padding:10px 16px; padding-top:max(10px,env(safe-area-inset-top)); background:#fff; border-bottom:1px solid #ededed; flex:none; }
 .split-header h2 { font-size:1.05rem; font-weight:800; margin:0; }
-.split-back { flex:none; width:40px; height:40px; border:1px solid #e6e6e6; border-radius:11px; background:#fff; color:#191919; font-family:inherit; font-weight:700; font-size:1.65rem; line-height:1; cursor:pointer; }
+.split-back { flex:none; width:40px; height:40px; border:0; border-radius:50%; background:transparent; color:var(--text); font-family:inherit; font-size:1.1rem; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:background var(--transition); }
 .split-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; width:100%; max-width:520px; margin:0 auto; padding:24px 20px 12px; display:flex; flex-direction:column; gap:18px; }
 .split-total { display:flex; flex-direction:column; gap:3px; }
 .split-total span { color:#666; font-size:.83rem; }
@@ -2646,7 +2646,9 @@ a { text-decoration: none; color: inherit; }
 /* DayLanches brand layer — compact, conversion-oriented split checkout. */
 .split-screen { background:var(--bg-page); }
 .split-header { background:linear-gradient(135deg,var(--bg-dark),var(--bg-dark2)); border-bottom:2px solid var(--primary); color:#fff; box-shadow:var(--shadow-sm); gap:9px; }
-.split-back { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); color:#fff; font-size:1rem; display:grid; place-items:center; }
+.split-back { color:#fff; }
+.split-back:hover,.split-back:active { background:rgba(255,255,255,.1); }
+.split-back:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .split-brand { flex:1; justify-content:center; white-space:nowrap; font-size:1.28rem; }
 .split-header-step { font-size:.66rem; font-weight:600; color:#ffd1ae; white-space:nowrap; }
 .split-body { padding:16px 16px 12px; gap:12px; }
