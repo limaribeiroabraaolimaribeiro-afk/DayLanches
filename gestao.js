@@ -2900,7 +2900,8 @@ function isStoreManuallyOpenToday() {
 }
 
 function pdvRenderOpenStoreButtons() {
-  const openToday = isStoreManuallyOpenToday();
+  const special = getTodaySpecialHours();
+  const openToday = isStoreManuallyOpenToday() && special?.open !== false;
   document.querySelectorAll('.js-open-store-btn').forEach(btn => {
     btn.classList.toggle('is-open-exception', openToday);
     const label = btn.querySelector('.btn-sound-label');
@@ -2918,6 +2919,7 @@ function pdvRenderOpenStoreButtons() {
 }
 
 function pdvOpenOpenStoreModal() {
+  if (getTodaySpecialHours()?.open === false) { toast('Hoje está programado como dia fechado no calendário especial. Altere o calendário antes de abrir.', true); return; }
   if (isStoreManuallyOpenToday()) { pdvOpenCancelOpenStoreModal(); return; }
 
   /* Prioridade do fechamento manual (item 8): deixar "abrir hoje" gravar em
@@ -2932,7 +2934,7 @@ function pdvOpenOpenStoreModal() {
   }
 
   const message = `
-    <p>A loja passa a atender hoje no horário abaixo, além/no lugar do horário semanal normal — sem alterar o horário semanal salvo em Configurações.</p>
+    <p>A loja passará a aceitar pedidos reais hoje no horário abaixo, substituindo o horário semanal ou especial de atendimento. Não altera os demais dias.</p>
     <div class="form-row" style="margin-top:10px">
       <div class="form-group"><label class="form-label">Horário de abertura</label><input type="time" id="open-store-from" class="form-input" placeholder="17:30"></div>
       <div class="form-group"><label class="form-label">Horário de fechamento</label><input type="time" id="open-store-to" class="form-input" placeholder="23:00"></div>
@@ -2959,7 +2961,7 @@ function pdvOpenOpenStoreModal() {
 function pdvOpenCancelOpenStoreModal() {
   showConfirmModal({
     title: 'Cancelar abertura de hoje',
-    message: '<p>A loja volta a seguir apenas o horário semanal normal de funcionamento imediatamente.</p>',
+    message: '<p>A loja volta a seguir o calendário especial, se houver, ou o horário semanal.</p>',
     confirmText: 'Cancelar abertura de hoje',
     cancelText: 'Voltar',
   }).then(async (ok) => { if (ok) await pdvCancelStoreOpenToday(); });
@@ -3028,6 +3030,11 @@ function isOpenByWeeklyScheduleNow() {
 /* Card "Funcionamento da loja hoje" em Configurações (item 14 do pedido) —
    estado atual em texto simples, sempre recalculado (nunca cacheado), pra
    refletir na hora qualquer ação de fechar/abrir/cancelar/reabrir. */
+function getTodaySpecialHours() {
+  const date = getSaoPauloDateISO();
+  const entries = gs.storeConfig?.special_hours;
+  return Array.isArray(entries) ? entries.filter(e => e && e.start <= date && date <= e.end).sort((a,b) => b.start.localeCompare(a.start))[0] || null : null;
+}
 function renderStoreTodayStatus() {
   const box = elid('store-today-status');
   if (!box) return;
@@ -3038,14 +3045,26 @@ function renderStoreTodayStatus() {
     return;
   }
 
+  const special = getTodaySpecialHours();
+  const nowParts = new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+  const cur = Number(nowParts.find(p=>p.type==='hour')?.value)*60+Number(nowParts.find(p=>p.type==='minute')?.value);
+  if (special && special.open !== true) {
+    box.innerHTML = '<p class="g-card-desc"><i class="fas fa-store-slash" style="color:var(--danger)"></i> <strong>Fechada pelo calendário especial.</strong> '+esc(special.message||special.label||'')+'</p>';
+    return;
+  }
   if (isStoreManuallyOpenToday()) {
     const from = formatMinutes(toMinutes(gs.storeConfig.manual_open_from));
     const to   = formatMinutes(toMinutes(gs.storeConfig.manual_open_to));
     const msg  = gs.storeConfig?.manual_open_message;
-    box.innerHTML = `<p class="g-card-desc"><i class="fas fa-store" style="color:var(--success)"></i> <strong>Aberta excepcionalmente hoje.</strong> Hoje: ${from} às ${to}.${msg ? ' ' + esc(msg) : ''}</p>`;
+    box.innerHTML = `<p class="g-card-desc"><i class="fas fa-store" style="color:var(--success)"></i> <strong>${cur >= toMinutes(gs.storeConfig.manual_open_from) && cur < toMinutes(gs.storeConfig.manual_open_to) ? 'Aberta' : 'Fechada'} pela abertura excepcional de hoje.</strong> Hoje: ${from} às ${to}.${msg ? ' ' + esc(msg) : ''}</p>`;
     return;
   }
 
+  if (special) {
+    const open = cur >= toMinutes(special.from) && cur < toMinutes(special.to);
+    box.innerHTML = '<p class="g-card-desc"><i class="fas '+(open?'fa-circle-check':'fa-clock')+'" style="color:var('+(open?'--success':'--danger')+')"></i> <strong>'+(open?'Aberta':'Fechada')+' pelo horário especial.</strong> Atendimento das '+esc(special.from)+' às '+esc(special.to)+'. O horário semanal não substitui o calendário especial.</p><button type="button" class="btn-primary" style="margin-top:8px" onclick="pdvOpenOpenStoreModal()">Abrir excepcionalmente hoje</button>';
+    return;
+  }
   const openNow = isOpenByWeeklyScheduleNow();
   box.innerHTML = openNow
     ? `<p class="g-card-desc"><i class="fas fa-circle-check" style="color:var(--success)"></i> <strong>Aberta pelo horário semanal.</strong></p>`
