@@ -2059,7 +2059,7 @@ function splitReceiptBuckets(o,range=null){
     const v=Number(p.amount_cents)/100;
     if(p.method==='cash'&&p.collected_by_driver&&!p.remitted_at)out.driver+=v;
     if(p.channel==='online'){if(inRange(p.confirmed_at))out.online+=v;}
-    else if(p.method==='cash'){if(inRange(p.collected_by_driver?p.remitted_at:p.confirmed_at)&&(!range||!p.collected_by_driver||p.remitted_at))out.cash+=v;}
+    else if(p.method==='cash'){if((!p.collected_by_driver||p.remitted_at)&&inRange(p.collected_by_driver?p.remitted_at:p.confirmed_at))out.cash+=v;}
     else if((p.method==='pix'||p.method==='card')&&inRange(p.confirmed_at))out[p.method]+=v;
   }
   return out;
