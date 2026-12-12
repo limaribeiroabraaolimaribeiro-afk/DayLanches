@@ -1198,6 +1198,7 @@ function toggleOrderDetails(orderId) {
 }
 
 async function confirmCancelOrder(id) {
+  if(isSplitOrder(gs.orders.find(o=>o.id===id))){const reason=await openCancelReasonModal(id);if(!reason)return;const {error}=await getSb().rpc('split_cancel_unpaid',{p_order:id,p_reason:reason});if(error){toast(error.message||'Concilie os pagamentos antes de cancelar.',true);return;}toast('Pedido cancelado.');logAuditAction('cancel_order','order',id,id,reason);await loadOrders();return;}
   const reason = await openCancelReasonModal(id);
   if (!reason) return;
 
@@ -1334,6 +1335,7 @@ function orderCard(o) {
         </div>
       </div>
 
+      ${splitPaymentDetails(o,true)}
       <!-- BADGES EXTRAS -->
       <div class="oc-extra-info">
         ${creator ? `<span class="oc-info-tag"><i class="fas fa-user"></i> ${esc(creator)}</span>` : ''}
@@ -1364,6 +1366,7 @@ function orderCard(o) {
 }
 
 function getOrderPayStatusText(o) {
+  if(o.payment_status==='parcialmente_pago')return 'Parcialmente pago';
   if (isPaidOrder(o)) return 'Pago ✓';
   if (o.payment_status === 'pendente' || !o.payment_status) return 'Pendente';
   if (o.payment_status === 'aguardando_pagamento') return 'Aguardando pag.';
@@ -1499,7 +1502,7 @@ async function openOrderDetailModal(orderId) {
   }
   html += `</div>`;
 
-  elid('order-detail-body').innerHTML = html;
+  elid('order-detail-body').innerHTML = splitPaymentDetails(o,true)+html;
   elid('order-detail-overlay').style.display = 'flex';
   document.body.style.overflow = 'hidden';
 }
@@ -1529,6 +1532,7 @@ function copyOrderText(orderId) {
   const payLabels = { pix:'PIX', pix_online:'PIX', card:'Cartão', card_online:'Cartão', cash:'Dinheiro', online:'Online', dinheiro:'Dinheiro', pix_loja:'Pix na loja', cartao_maquininha:'Cartão maquininha', a_definir:'A definir' };
   /* Após webhook usa capture_method */
   const payDisplay = (() => {
+    if(isSplitOrder(o))return splitOrderLabel(o);
     if (o.payment_status === 'pago' && o.capture_method) {
       const cm = String(o.capture_method).toLowerCase();
       if (cm.includes('pix')) return 'PIX';
@@ -1545,6 +1549,7 @@ function copyOrderText(orderId) {
     `Telefone: ${o.customer_phone||'—'}`,
     `Tipo: ${o.delivery_type==='pickup'?'Retirada':'Entrega'}`,
     `Pagamento: ${payDisplay}`,
+    isSplitOrder(o)?`Confirmado: R$ ${fmt(splitPaid(o))} | Saldo: R$ ${fmt(splitPending(o))}`:null,
     o.troco ? `Troco para: R$ ${o.troco}` : null,
     `Subtotal: R$ ${fmt(o.subtotal||0)}`,
     `Frete: R$ ${fmt(o.delivery_fee||0)}`,
@@ -1562,6 +1567,7 @@ function copyOrderText(orderId) {
 }
 
 function statusBtns(o) {
+  if(isSplitOrder(o)&&o.status==='saiu_para_entrega'&&!isPaidOrder(o))return '<span class="oc-ps-badge ps-waiting">Confirme as parcelas antes de finalizar</span>';
   const forward = { novo:'em_preparo', em_preparo:'saiu_para_entrega', saiu_para_entrega:'finalizado' };
   const label   = { em_preparo:'Em preparo', saiu_para_entrega:'Saiu p/ entrega', finalizado:'Finalizado' };
   const next = forward[o.status];
@@ -1578,6 +1584,7 @@ async function updateOrderStatus(id, status) {
   const o = gs.orders.find(x => x.id === id);
   const oldStatus = o?.status || '';
   if (status === 'cancelado') { confirmCancelOrder(id); return; }
+  if(isSplitOrder(o)&&status==='finalizado'&&!isPaidOrder(o)){toast('Confirme as duas parcelas antes de finalizar.',true);return;}
   const now = new Date().toISOString();
   const update = { status, updated_at: now };
   if (status === 'em_preparo' && !o?.preparing_at) update.preparing_at = now;
@@ -1651,6 +1658,7 @@ function cancelPayModal() {
 }
 
 async function confirmMarkAsPaid(id) {
+  if(isSplitOrder(gs.orders.find(o=>o.id===id))){await openOrderDetailModal(id);return;}
   const method = await openPayMethodModal();
   if (!method) return;
 
@@ -2034,7 +2042,86 @@ function buildReceiptBlock(o) {
 /* ══════════════════════════════════════
    SALES
 ══════════════════════════════════════ */
+/* Split receipts: allocated, confirmed and remitted are independent facts. */
+const SPLIT_METHOD_LABELS={pix:'Pix',card:'Cartão',cash:'Dinheiro',online:'Pix/cartão online'};
+function isSplitOrder(o){return o?.payment_method==='split';}
+function splitParts(o){return isSplitOrder(o)&&Array.isArray(o.split_summary)?o.split_summary:[];}
+function splitPartLabel(p){return (SPLIT_METHOD_LABELS[p.method]||'Pagamento')+(p.channel==='online'&&p.method!=='online'?' online':'');}
+function splitPaid(o){return splitParts(o).filter(p=>p.status==='confirmed').reduce((sum,p)=>sum+Number(p.amount_cents||0)/100,0);}
+function splitPending(o){return Math.max(0,Number(o.total||0)-splitPaid(o));}
+function splitOrderLabel(o){return 'Dividido: '+splitParts(o).map(p=>splitPartLabel(p)+' R$ '+fmt(Number(p.amount_cents)/100)).join(' + ');}
+function splitReceiptBuckets(o,range=null){
+  const out={cash:0,pix:0,card:0,online:0,driver:0};
+  if(!isSplitOrder(o))return out;
+  const inRange=t=>!range||t&&new Date(t)>=range[0]&&new Date(t)<range[1];
+  for(const p of splitParts(o)){
+    if(p.status!=='confirmed')continue;
+    const v=Number(p.amount_cents)/100;
+    if(p.method==='cash'&&p.collected_by_driver&&!p.remitted_at)out.driver+=v;
+    if(p.channel==='online'){if(inRange(p.confirmed_at))out.online+=v;}
+    else if(p.method==='cash'){if((!p.collected_by_driver||p.remitted_at)&&inRange(p.collected_by_driver?p.remitted_at:p.confirmed_at))out.cash+=v;}
+    else if((p.method==='pix'||p.method==='card')&&inRange(p.confirmed_at))out[p.method]+=v;
+  }
+  return out;
+}
+function paymentBucketTotal(orders,bucket,range=null){
+  return orders.reduce((sum,o)=>{
+    if(isSplitOrder(o))return sum+splitReceiptBuckets(o,range)[bucket];
+    if(bucket==='cash'&&o.payment_method==='dinheiro'||bucket==='pix'&&o.payment_method==='pix_loja'||bucket==='card'&&o.payment_method==='cartao_maquininha'||bucket==='online'&&isOnlinePayment(o)&&!['pix_loja','cartao_maquininha'].includes(o.payment_method))return sum+Number(o.total||0);
+    return sum;
+  },0);
+}
+function paymentMatches(o,filter){
+  if(isSplitOrder(o)){
+    if(filter==='split')return true;
+    const aliases={dinheiro:'cash',cash:'cash',pix_loja:'pix',pix:'pix',cartao_maquininha:'card',card:'card'};
+    return splitParts(o).some(p=>filter==='online'?p.channel==='online':p.method===aliases[filter]);
+  }
+  return filter==='online'?isOnlinePayment(o)&&!['pix_loja','cartao_maquininha'].includes(o.payment_method):o.payment_method===filter;
+}
+function splitPaymentDetails(o,controls=false){
+  if(!isSplitOrder(o))return '';
+  const parts=splitParts(o),pending=splitPending(o),driver=splitReceiptBuckets(o).driver;
+  if(!parts.length)return '<div class="oc-field">Pagamento dividido — aguardando dados</div>';
+  return '<div class="sd-box" style="margin:10px 0"><div class="sd-box-title">Pagamento dividido</div>'+
+    parts.map(p=>{
+      const status=p.status==='confirmed'?'Recebido':p.status==='cancelled'?'Cancelado':p.status==='refunded'?'Estornado':p.channel==='online'?'Aguardando InfinitePay':'A receber';
+      const id=esc(o.id),n=Number(p.part_no),money=fmt(Number(p.amount_cents)/100);
+      let action='';
+      if(controls&&o.status!=='cancelado'&&p.status==='pending'&&p.channel!=='online')action='<button class="btn-sale-detail" onclick="confirmSplitPart(\''+id+'\','+n+')">Confirmar recebimento</button>';
+      if(controls&&p.status==='confirmed'&&p.collected_by_driver&&!p.remitted_at)action='<button class="btn-sale-detail" onclick="remitSplitPart(\''+id+'\','+n+')">Confirmar repasse</button>';
+      return '<div class="sd-row"><span class="sd-label">'+esc(splitPartLabel(p))+' · '+esc(status)+(p.collected_by_driver?(p.remitted_at?' · Repassado':' · Com entregador'):'')+'</span><strong>R$ '+money+'</strong></div>'+action;
+    }).join('')+'<div class="sd-row"><span>Confirmado</span><strong>R$ '+fmt(splitPaid(o))+'</strong></div>'+
+    '<div class="sd-row"><span>Saldo do cliente</span><strong>R$ '+fmt(pending)+'</strong></div>'+
+    (driver>0?'<div class="sd-row"><span>Dinheiro a repassar pelo entregador</span><strong>R$ '+fmt(driver)+'</strong></div>':'')+'</div>';
+}
+async function confirmSplitPart(id,n){
+  const o=gs.orders.find(x=>x.id===id),p=splitParts(o).find(x=>Number(x.part_no)===Number(n));
+  if(!p||p.status!=='pending'||p.channel==='online')return;
+  let driver=false;
+  if(p.method==='cash'&&p.channel==='delivery'){
+    if(!o.driver_id){toast('Atribua o entregador antes de confirmar o dinheiro da entrega.',true);return;}
+    driver=true;
+  }
+  if(!confirm('Confirma o recebimento real de R$ '+fmt(Number(p.amount_cents)/100)+' via '+splitPartLabel(p)+(driver?' pelo entregador '+(o.driver_name||'atribuído'):'')+'?'))return;
+  const {error}=await getSb().rpc('split_confirm_manual',{p_order:id,p_part:n,p_driver_cash:driver});
+  if(error){toast(error.message||'Falha ao confirmar recebimento.',true);return;}
+  toast('Parcela confirmada.');logAuditAction('confirm_split_part','order',id,o.order_number,null,{part:n,amount_cents:p.amount_cents,method:p.method,driver});
+  await loadOrders();if(elid('order-detail-overlay')?.style.display==='flex')await openOrderDetailModal(id);
+}
+async function remitSplitPart(id,n){
+  const o=gs.orders.find(x=>x.id===id),p=splitParts(o).find(x=>Number(x.part_no)===Number(n));
+  if(!p||p.status!=='confirmed'||!p.collected_by_driver||p.remitted_at)return;
+  if(!confirm('A loja recebeu fisicamente R$ '+fmt(Number(p.amount_cents)/100)+' do entregador '+(o.driver_name||'atribuído')+'?'))return;
+  const {error}=await getSb().rpc('split_remit_cash',{p_order:id,p_part:n});
+  if(error){toast(error.message||'Falha no repasse.',true);return;}
+  toast('Repasse registrado.');logAuditAction('remit_split_cash','order',id,o.order_number,null,{part:n,amount_cents:p.amount_cents,driver:p.collected_by_driver});
+  await loadOrders();if(elid('order-detail-overlay')?.style.display==='flex')await openOrderDetailModal(id);
+}
+window.confirmSplitPart=confirmSplitPart;window.remitSplitPart=remitSplitPart;
+
 function isPaidOrder(order) {
+  if (isSplitOrder(order)) return order.payment_status==='pago' && splitParts(order).length===2 && splitParts(order).every(p=>p.status==='confirmed');
   const status = String(order.payment_status || "").toLowerCase();
 
   return (
@@ -2046,6 +2133,7 @@ function isPaidOrder(order) {
 /* Rótulo de forma de pagamento (compartilhado entre pedidos, entregas e vendas) */
 const PAY_METHOD_LABELS = { pix:'PIX', pix_online:'PIX', card:'Cartão', card_online:'Cartão', cash:'Dinheiro', online:'Online', dinheiro:'Dinheiro', pix_loja:'Pix na loja', cartao_maquininha:'Cartão maquininha', a_definir:'A definir' };
 function getPaymentLabel(o) {
+  if(isSplitOrder(o)) return splitOrderLabel(o);
   if (o.payment_status === 'pago' && o.capture_method) {
     const cm = String(o.capture_method).toLowerCase();
     if (cm.includes('pix')) return 'PIX';
@@ -2060,6 +2148,7 @@ const PAY_STATUS_LABELS = {
   aguardando_pagamento: { text:'Aguardando pag.', cls:'ps-waiting' },
   aguardando_comprovante: { text:'Aguardando comprovante', cls:'ps-waiting' },
   checkout_criado:      { text:'Checkout criado', cls:'ps-created' },
+  parcialmente_pago:   { text:'Parcialmente pago', cls:'ps-waiting' },
   pago:                 { text:'Pago ✓', cls:'ps-paid' },
   pendente:             { text:'Pendente', cls:'ps-waiting' },
   pagamento_na_entrega: { text:'Na entrega', cls:'ps-delivery' },
@@ -2071,6 +2160,7 @@ function getPaymentStatusLabel(o) {
 
 /* Se o pedido é online (dinheiro entra na conta digital) ou dinheiro físico */
 function isOnlinePayment(o) {
+  if(isSplitOrder(o))return splitParts(o).some(p=>p.channel==='online');
   if (o.payment_provider === 'infinitepay') return true;
   if (o.capture_method) return true;
   const m = String(o.payment_method || '').toLowerCase();
@@ -2198,8 +2288,7 @@ function getFilteredSalesOrdersWithFilters() {
 
   return base.filter(o => {
     if (payFilter) {
-      if (payFilter === 'online') { if (!isOnlinePayment(o) || o.payment_method === 'pix_loja' || o.payment_method === 'cartao_maquininha') return false; }
-      else if (o.payment_method !== payFilter) return false;
+      if (!paymentMatches(o,payFilter)) return false;
     }
     if (originFilter === 'online' && o.order_source === 'balcao') return false;
     if (originFilter === 'balcao' && o.order_source !== 'balcao') return false;
@@ -2232,10 +2321,10 @@ function renderSales() {
   const revenue = orders.reduce((s, o) => s + Number(o.total || 0), 0);
   const count   = orders.length;
   const avg     = count ? revenue / count : 0;
-  const cash     = orders.filter(o => o.payment_method === 'dinheiro').reduce((s, o) => s + Number(o.total || 0), 0);
-  const online   = orders.filter(o => isOnlinePayment(o) && o.payment_method !== 'pix_loja' && o.payment_method !== 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
-  const pixLoja  = orders.filter(o => o.payment_method === 'pix_loja').reduce((s, o) => s + Number(o.total || 0), 0);
-  const cartMaq  = orders.filter(o => o.payment_method === 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
+  const cash     = paymentBucketTotal(orders,'cash');
+  const online   = paymentBucketTotal(orders,'online');
+  const pixLoja  = paymentBucketTotal(orders,'pix');
+  const cartMaq  = paymentBucketTotal(orders,'card');
   const totalFee = orders.reduce((s, o) => s + Number(o.delivery_fee || 0), 0);
 
   elid('sv-revenue').textContent = 'R$ ' + fmt(revenue);
@@ -3865,9 +3954,7 @@ function getFilteredReportOrders() {
     if (d < start || d > end) return false;
 
     if (payFilter) {
-      if (payFilter === 'online') {
-        if (!isOnlinePayment(o)) return false;
-      } else if (o.payment_method !== payFilter) return false;
+      if (!paymentMatches(o,payFilter)) return false;
     }
     if (statusFilter === 'pago' && !isPaidOrder(o)) return false;
     if (statusFilter === 'pendente' && isPaidOrder(o)) return false;
@@ -3948,10 +4035,10 @@ function renderReports() {
   const pendCount    = pending.length;
   const ticketAvg    = paidCount ? totalSold / paidCount : 0;
   const totalFee     = paid.reduce((s, o) => s + Number(o.delivery_fee || 0), 0);
-  const totalCash    = paid.filter(o => o.payment_method === 'dinheiro').reduce((s, o) => s + Number(o.total || 0), 0);
-  const totalPix     = paid.filter(o => o.payment_method === 'pix_loja').reduce((s, o) => s + Number(o.total || 0), 0);
-  const totalCard    = paid.filter(o => o.payment_method === 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
-  const totalOnline  = paid.filter(o => isOnlinePayment(o) && o.payment_method !== 'pix_loja' && o.payment_method !== 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
+  const totalCash    = paymentBucketTotal(paid,'cash');
+  const totalPix     = paymentBucketTotal(paid,'pix');
+  const totalCard    = paymentBucketTotal(paid,'card');
+  const totalOnline  = paymentBucketTotal(paid,'online');
 
   const productMap = {};
   paid.forEach(o => {
@@ -4055,7 +4142,7 @@ function renderRptFinanceiro() {
   const paid = orders.filter(o => isPaidOrder(o));
   const pending = orders.filter(o => !isPaidOrder(o));
   const totalSold = paid.reduce((s, o) => s + Number(o.total || 0), 0);
-  const totalPending = pending.reduce((s, o) => s + Number(o.total || 0), 0);
+  const totalPending = pending.reduce((s,o)=>s+(isSplitOrder(o)?splitPending(o):Number(o.total||0)),0);
   const totalCancelled = getFilteredReportOrders().filter(o => o.status === 'cancelado').reduce((s, o) => s + Number(o.total || 0), 0);
   const totalFee = paid.reduce((s, o) => s + Number(o.delivery_fee || 0), 0);
 
@@ -4064,6 +4151,7 @@ function renderRptFinanceiro() {
 
   let summaryHtml = `<div class="rpt-summary-box" style="margin-bottom:16px">
     <div class="rpt-summary-item">Total vendido: <strong>R$ ${fmt(totalSold)}</strong></div>
+    <div class="rpt-summary-item">Recebido em pedidos parcialmente pagos: <strong>R$ ${fmt(pending.filter(isSplitOrder).reduce((sum,o)=>sum+splitPaid(o),0))}</strong></div>
     <div class="rpt-summary-item">Total pendente: <strong>R$ ${fmt(totalPending)}</strong></div>
     <div class="rpt-summary-item">Total cancelado: <strong>R$ ${fmt(totalCancelled)}</strong></div>
     <div class="rpt-summary-item">Taxas de entrega: <strong>R$ ${fmt(totalFee)}</strong></div>
@@ -4324,9 +4412,7 @@ function renderRptFuncionarios() {
     else if (isPaidOrder(o)) {
       e.paid++;
       e.totalSold += Number(o.total || 0);
-      if (o.payment_method === 'dinheiro') e.cash += Number(o.total || 0);
-      else if (o.payment_method === 'pix_loja') e.pix += Number(o.total || 0);
-      else if (o.payment_method === 'cartao_maquininha') e.card += Number(o.total || 0);
+      e.cash += paymentBucketTotal([o],'cash');e.pix += paymentBucketTotal([o],'pix');e.card += paymentBucketTotal([o],'card');
     } else e.pending++;
     if (o.printed_at) e.printed++;
     const d = new Date(o.created_at);
@@ -4884,12 +4970,13 @@ function renderCaixaAberto(c, { canViewFinance = false, canUnlock = false } = {}
       const d = new Date(o.paid_at);
       return d >= start && d <= end;
     });
-    const cash = orders.filter(o => o.payment_method === 'dinheiro').reduce((s, o) => s + Number(o.total || 0), 0);
-    const pix = orders.filter(o => o.payment_method === 'pix_loja').reduce((s, o) => s + Number(o.total || 0), 0);
-    const card = orders.filter(o => o.payment_method === 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
-    const online = orders.filter(o => isOnlinePayment(o) && o.payment_method !== 'pix_loja' && o.payment_method !== 'cartao_maquininha').reduce((s, o) => s + Number(o.total || 0), 0);
+    const cash = paymentBucketTotal(orders.filter(o=>!isSplitOrder(o)),'cash')+gs.orders.filter(isSplitOrder).reduce((sum,o)=>sum+splitReceiptBuckets(o,[start,end])['cash'],0);
+    const pix = paymentBucketTotal(orders.filter(o=>!isSplitOrder(o)),'pix')+gs.orders.filter(isSplitOrder).reduce((sum,o)=>sum+splitReceiptBuckets(o,[start,end])['pix'],0);
+    const card = paymentBucketTotal(orders.filter(o=>!isSplitOrder(o)),'card')+gs.orders.filter(isSplitOrder).reduce((sum,o)=>sum+splitReceiptBuckets(o,[start,end])['card'],0);
+    const online = paymentBucketTotal(orders.filter(o=>!isSplitOrder(o)),'online')+gs.orders.filter(isSplitOrder).reduce((sum,o)=>sum+splitReceiptBuckets(o,[start,end])['online'],0);
     const fee = orders.reduce((s, o) => s + Number(o.delivery_fee || 0), 0);
     const expectedCash = Number(c.opening_amount || 0) + cash;
+    const driverPending=gs.orders.filter(isSplitOrder).reduce((sum,o)=>sum+splitReceiptBuckets(o).driver,0);
 
     financeCards = `<div class="rpt-cards" style="margin-bottom:16px">
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-coins"></i></div><div class="rpt-card-val">R$ ${fmt(c.opening_amount || 0)}</div><div class="rpt-card-label">Valor inicial</div></div>
@@ -4898,6 +4985,7 @@ function renderCaixaAberto(c, { canViewFinance = false, canUnlock = false } = {}
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-credit-card"></i></div><div class="rpt-card-val">R$ ${fmt(card)}</div><div class="rpt-card-label">Cartão</div></div>
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-globe"></i></div><div class="rpt-card-val">R$ ${fmt(online)}</div><div class="rpt-card-label">Online</div></div>
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-truck"></i></div><div class="rpt-card-val">R$ ${fmt(fee)}</div><div class="rpt-card-label">Entregas</div></div>
+      <div class="rpt-card"><div class="rpt-card-val">R$ ${fmt(driverPending)}</div><div class="rpt-card-label">Com entregadores (a repassar)</div></div>
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-calculator"></i></div><div class="rpt-card-val">R$ ${fmt(expectedCash)}</div><div class="rpt-card-label">Esperado no caixa</div></div>
       <div class="rpt-card"><div class="rpt-card-icon"><i class="fas fa-receipt"></i></div><div class="rpt-card-val">${orders.length}</div><div class="rpt-card-label">Vendas</div></div>
     </div>`;
@@ -5416,6 +5504,7 @@ async function paRevokeDevice(id, label) {
    DESCONTOS, ESTORNOS E CORTESIAS
 ══════════════════════════════════════ */
 async function applyDiscount(orderId) {
+  if(isSplitOrder(gs.orders.find(o=>o.id===orderId))){toast('Pagamento dividido: alteração exige conciliação individual pela gestão.',true);return;}
   const o = gs.orders.find(x => x.id === orderId);
   if (!o) return;
   const valStr = prompt('Valor do desconto (R$):');
@@ -5439,6 +5528,7 @@ async function applyDiscount(orderId) {
 }
 
 async function refundPayment(orderId) {
+  if(isSplitOrder(gs.orders.find(o=>o.id===orderId))){toast('Pagamento dividido: alteração exige conciliação individual pela gestão.',true);return;}
   const o = gs.orders.find(x => x.id === orderId);
   if (!o) return;
   const valStr = prompt(`Valor do estorno (total do pedido: R$ ${fmt(o.total || 0)}):`);
@@ -5462,6 +5552,7 @@ async function refundPayment(orderId) {
 }
 
 async function applyCourtesy(orderId) {
+  if(isSplitOrder(gs.orders.find(o=>o.id===orderId))){toast('Pagamento dividido: alteração exige conciliação individual pela gestão.',true);return;}
   const o = gs.orders.find(x => x.id === orderId);
   if (!o) return;
   const valStr = prompt('Valor da cortesia (R$):');

@@ -19,7 +19,9 @@ function buildReceiptHtml(order, paperType) {
   const hasMesa = isBalcao && order.table_number;
   const typeLabel = isDelivery ? 'DELIVERY' : (isBalcao ? 'BALCÃO' : (order.delivery_type === 'pickup' ? 'RETIRADA' : 'ENTREGA'));
   const payLabels = { pix:'PIX',pix_online:'PIX',card:'Cartão',card_online:'Cartão',cash:'Dinheiro',online:'Online',dinheiro:'Dinheiro',pix_loja:'Pix na loja',cartao_maquininha:'Cartão maquininha',a_definir:'A definir' };
-  const payLabel = payLabels[order.payment_method] || order.payment_method || '---';
+  const parts = order.payment_method==='split' && Array.isArray(order.split_summary) ? order.split_summary : [];
+  const splitLabels = {pix:'Pix',card:'Cartão',cash:'Dinheiro',online:'Online'};
+  const payLabel = order.payment_method==='split' ? (parts.length ? parts.map(p=>(splitLabels[p.method]||'Pagamento')+' R$ '+(Number(p.amount_cents)/100).toFixed(2).replace('.',',')+' ('+(p.status==='confirmed'?'recebido':'a receber')+')').join(' + ') : 'Dividido — consultar gestão') : (payLabels[order.payment_method] || order.payment_method || '---');
   /* payment_method 'a_definir' (ou vazio) nunca aparece na comanda impressa —
      é só o estado interno de "mesa ainda não fechou a conta". */
   const showPayMethod = !!order.payment_method && order.payment_method !== 'a_definir';

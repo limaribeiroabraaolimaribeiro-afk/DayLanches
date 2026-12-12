@@ -327,6 +327,11 @@
             </div>
             <i class="fas fa-chevron-right pay-method-arrow"></i>
           </button>
+          <button class="pay-method-btn" type="button" onclick="openSplitPayment()">
+            <div class="pm-icon pm-online-ico"><i class="fas fa-wallet"></i></div>
+            <div class="pm-text"><strong>Dividir pagamento</strong><small>Use duas formas de pagamento no mesmo pedido</small></div>
+            <i class="fas fa-chevron-right pay-method-arrow"></i>
+          </button>
           <button class="pay-method-btn" onclick="handleCashPayment()">
             <div class="pm-icon pm-cash-ico"><i class="fas fa-money-bill-wave"></i></div>
             <div class="pm-text"><strong>Dinheiro</strong><small>Pague em dinheiro na entrega/retirada</small></div>
@@ -670,6 +675,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=6"></script>
-<script src="script.js?v=26"></script>
+<script src="script.js?v=27"></script>
+<script src="split-payments.js?v=1"></script>
 </body>
 </html>

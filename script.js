@@ -959,6 +959,7 @@ async function blockIfStoreClosed() {
 
 /* Fluxo InfinitePay: salva pedido → cria checkout → redireciona */
 async function handleOnlinePayment(method) {
+  if (window.splitPaymentPending && window.splitPaymentPending()) { showToast('Existe um pagamento dividido em andamento. Abra Dividir pagamento para continuar.'); return; }
   if (!validateCartFulfillment()) return;
   if (state.submittingOrder) return; // trava lógica — clique/toque repetido é ignorado
   if (await blockIfStoreClosed()) return;
@@ -1086,6 +1087,7 @@ async function handleOnlinePayment(method) {
 }
 
 async function handleCashPayment() {
+  if (window.splitPaymentPending && window.splitPaymentPending()) { showToast('Existe um pagamento dividido em andamento. Abra Dividir pagamento para continuar.'); return; }
   if (await blockIfStoreClosed()) return;
   if (!validateFreightQuote()) return;
   if (!validateCartFulfillment()) return;
@@ -1881,6 +1883,7 @@ function updateConfirmationPage() {
    13. WHATSAPP
 ────────────────────────────────────────── */
 async function sendWhatsApp() {
+  if (window.splitPaymentPending && window.splitPaymentPending()) { showToast('Existe um pagamento dividido em andamento. Abra Dividir pagamento para continuar.'); return false; }
   if (!validateCartFulfillment()) return false;
   if (state.submittingOrder) return false; // trava lógica — clique/toque repetido é ignorado
   if (await blockIfStoreClosed()) return false;
