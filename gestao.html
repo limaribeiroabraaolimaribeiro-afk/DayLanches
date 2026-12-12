@@ -383,6 +383,19 @@
                     <button type="button" class="pdv-pay-btn" data-pay="cartao_maquininha" onclick="pdvSelectPaymentMethod('cartao_maquininha')">
                       <i class="fas fa-credit-card"></i><span>Cartão</span>
                     </button>
+                    <button type="button" class="pdv-pay-btn pdv-delivery-split-btn" data-pay="split" onclick="pdvSelectPaymentMethod('split')"><i class="fas fa-wallet"></i><span>Dividir pagamento</span></button>
+                  </div>
+                  <div class="pdv-split-form" id="pdv-split-plan" hidden>
+                    <div class="pdv-split-row">
+                      <label>Primeiro meio<select class="form-input" id="pdv-split-first" onchange="refreshPdvDeliverySplit()"><option value="pix">Pix</option><option value="card">Cartão</option><option value="cash">Dinheiro</option></select></label>
+                      <label>Valor (R$)<input class="form-input" id="pdv-split-value" inputmode="decimal" placeholder="0,00" oninput="refreshPdvDeliverySplit()"></label>
+                    </div>
+                    <div class="pdv-split-row">
+                      <label>Segundo meio<select class="form-input" id="pdv-split-second" onchange="refreshPdvDeliverySplit()"><option value="cash">Dinheiro</option><option value="pix">Pix</option><option value="card">Cartão</option></select></label>
+                      <div class="pdv-split-balance"><span>Restante</span><strong id="pdv-split-rest">R$ 0,00</strong></div>
+                    </div>
+                    <p id="pdv-split-error" role="status"></p>
+                    <p class="pdv-split-help">Confirme cada recebimento na aba Pedidos.</p>
                   </div>
                 </div>
               </div>
