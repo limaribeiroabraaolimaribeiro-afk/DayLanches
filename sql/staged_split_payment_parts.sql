@@ -26,6 +26,27 @@ alter table public.order_payment_parts enable row level security;
 revoke all on public.order_payment_parts from public,anon,authenticated;
 grant select,insert,update on public.order_payment_parts to service_role;
 -- Public clients can request a plan, not declare a payment received.
+-- Restrict only split rows; legacy policies stay unchanged.
+create policy "split orders staff read" on public.orders as restrictive for select to authenticated
+using (payment_method is distinct from 'split' or (select public.cash_can_operate()));
+create policy "split orders staff update" on public.orders as restrictive for update to authenticated
+using (payment_method is distinct from 'split' or (select public.cash_can_operate()))
+with check (payment_method is distinct from 'split' or (select public.cash_can_operate()));
+create policy "split orders no direct delete" on public.orders as restrictive for delete to authenticated,anon
+using (payment_method is distinct from 'split');
+create function public.split_check_balance() returns trigger language plpgsql set search_path='' as $
+declare oid uuid; expected bigint; actual bigint; n int; distinct_methods int;
+begin
+ oid:=case when tg_op='DELETE' then old.order_id else new.order_id end;
+ if tg_op='UPDATE' and old.order_id is distinct from new.order_id then raise exception 'Parcela não transferível'; end if;
+ select round(total*100)::bigint into expected from public.orders where id=oid and payment_method='split';
+ select count(*),coalesce(sum(amount_cents),0),count(distinct method) into n,actual,distinct_methods from public.order_payment_parts where order_id=oid;
+ if n<>2 or expected is null or actual<>expected or distinct_methods<>2 then raise exception 'Divisão inconsistente'; end if;
+ return null;
+end $;
+revoke all on function public.split_check_balance() from public,anon,authenticated;
+create constraint trigger split_check_balance after insert or update or delete on public.order_payment_parts
+deferrable initially deferred for each row execute function public.split_check_balance();
 create function public.split_validate_order() returns trigger language plpgsql set search_path='' as $$
 declare a jsonb; b jsonb; c bigint; d bigint; expected bigint;
 begin
@@ -91,7 +112,7 @@ begin
  new.delivered_at:=null; new.finished_at:=null; new.delivery_started_at:=null; new.delivery_completed_at:=null; new.paid_at:=null; new.paid_amount:=0;
  new.payment_provider:=null; new.payment_url:=null; new.capture_method:=null; new.transaction_nsu:=null;
  new.receipt_url:=null; new.paid_by_user_id:=null; new.paid_by_email:=null;
- new.refund_amount:=0; new.refunded_at:=null;
+ new.refund_amount:=0; new.refunded_at:=null; new.discount_amount:=0; new.courtesy_amount:=0;
  return new;
 end $$;
 revoke all on function public.split_validate_order() from public,anon,authenticated;
