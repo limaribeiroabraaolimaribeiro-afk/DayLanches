@@ -577,6 +577,7 @@ const state = {
      INSERT deu certo mas uma etapa posterior (ex: criar o link InfinitePay)
      falhou: a repetição não pode virar um pedido novo. */
   pendingOrderNumber: null,
+  pendingPaymentPlan: null,
 };
 
 /* Desabilita/reabilita visualmente todos os botões que iniciam um checkout
@@ -957,6 +958,27 @@ async function blockIfStoreClosed() {
   return false;
 }
 
+function readSplitPlan() {
+  const raw = el('split-online')?.value || '';
+  const amount = Number(raw);
+  const cents = Math.round(amount * 100);
+  const total = Math.round(getTotal() * 100);
+  const balanceMethod = el('split-balance-method')?.value;
+  if (!raw || !Number.isFinite(amount) || !Number.isSafeInteger(cents) ||
+      Math.abs(amount * 100 - cents) > 1e-6 || cents < 200 || cents >= total ||
+      !['dinheiro','cartao_maquininha','pix_loja'].includes(balanceMethod)) return null;
+  return { split_online_cents: cents, split_balance_method: balanceMethod };
+}
+function refreshSplitPayment() {
+  const preview = el('split-preview');
+  if (!preview) return;
+  const plan = readSplitPlan();
+  const money = cents => (cents / 100).toLocaleString('pt-BR', {style:'currency',currency:'BRL'});
+  preview.textContent = plan
+    ? 'Online: ' + money(plan.split_online_cents) + ' | Restante: ' + money(Math.round(getTotal()*100)-plan.split_online_cents)
+    : 'Total: ' + money(Math.round(getTotal()*100)) + '. Informe um valor online de pelo menos R$ 2,00, menor que o total.';
+}
+window.refreshSplitPayment = refreshSplitPayment;
 /* Fluxo InfinitePay: salva pedido → cria checkout → redireciona */
 async function handleOnlinePayment(method) {
   if (!validateCartFulfillment()) return;
@@ -978,6 +1000,13 @@ async function handleOnlinePayment(method) {
     return;
   }
 
+  if (state.submittingOrder) return;
+  const splitPlan = method === 'split' ? readSplitPlan() : null;
+  if (method === 'split' && !splitPlan) { refreshSplitPayment(); showToast('Informe uma divisão válida.'); return; }
+  const paymentPlan = JSON.stringify({method, splitPlan, total: Math.round(getTotal()*100)});
+  if (state.pendingOrderNumber && state.pendingPaymentPlan !== paymentPlan) {
+    showToast('Já existe um pedido aguardando pagamento. Repita a mesma forma e valores.'); return;
+  }
   state.submittingOrder = true;
   setCheckoutButtonsBusy(true);
 
@@ -991,6 +1020,7 @@ async function handleOnlinePayment(method) {
     if (!state.pendingOrderNumber) {
       state.orderId = Math.floor(Math.random() * 90000) + 10000;
       state.pendingOrderNumber = `DL-${state.orderId}`;
+      state.pendingPaymentPlan = paymentPlan;
     }
     const orderNumber = state.pendingOrderNumber;
 
@@ -1015,6 +1045,7 @@ async function handleOnlinePayment(method) {
         delivery_fee:     getDeliveryFee(),
         total:            getTotal(),
         payment_method:   method,
+        ...(splitPlan || {}),
         payment_status:   'aguardando_pagamento',
         payment_provider: 'infinitepay',
         notes:            f.notes || '',
@@ -1039,7 +1070,8 @@ async function handleOnlinePayment(method) {
       } catch (err) {
         console.error('[DayLanches] Erro ao salvar pedido online:', err);
         showToast('Não foi possível registrar seu pedido. Tente novamente.');
-        state.pendingOrderNumber = null; // nunca chegou a salvar — pode gerar outro número na próxima
+        state.pendingOrderNumber = null;
+        state.pendingPaymentPlan = null;
         return;
       }
     }
@@ -1077,7 +1109,8 @@ async function handleOnlinePayment(method) {
     } catch(_) {}
 
     /* 4. Redirecionar para checkout InfinitePay */
-    state.pendingOrderNumber = null; // fluxo concluído — próxima tentativa (se houver) é um pedido novo
+    state.pendingOrderNumber = null;
+    state.pendingPaymentPlan = null;
     window.location.href = checkoutUrl;
   } finally {
     state.submittingOrder = false;
@@ -1881,6 +1914,7 @@ function updateConfirmationPage() {
    13. WHATSAPP
 ────────────────────────────────────────── */
 async function sendWhatsApp() {
+  if (state.pendingOrderNumber && state.pendingPaymentPlan) { showToast('Já existe um pagamento online aguardando. Retorne à opção anterior.'); return false; }
   if (!validateCartFulfillment()) return false;
   if (state.submittingOrder) return false; // trava lógica — clique/toque repetido é ignorado
   if (await blockIfStoreClosed()) return false;
