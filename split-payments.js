@@ -90,11 +90,17 @@
     previousOverflow=document.body.style.overflow;
     modal=document.createElement('section');modal.className='split-screen';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','split-screen-title');
     const header=document.createElement('header');header.className='split-header';
-    const back=button('‹',close,'split-back');back.setAttribute('aria-label','Voltar ao checkout');
-    const heading=document.createElement('h2');heading.id='split-screen-title';heading.textContent='Dividir pagamento';header.append(back,heading);
+    const back=button('',close,'split-back');back.setAttribute('aria-label','Voltar ao checkout');
+    const backIcon=document.createElement('i');backIcon.className='fas fa-arrow-left';backIcon.setAttribute('aria-hidden','true');back.append(backIcon);
+    const brand=document.createElement('div');brand.className='logo split-brand';brand.setAttribute('aria-label','DayLanches');
+    const day=document.createElement('span');day.className='logo-day';day.textContent='Day';
+    const lanches=document.createElement('span');lanches.className='logo-lanches';lanches.textContent='Lanches';
+    const burger=document.createElement('i');burger.className='fas fa-burger logo-burger';burger.setAttribute('aria-hidden','true');brand.append(day,lanches,burger);
+    const step=document.createElement('span');step.className='split-header-step';step.textContent='Pagamento';header.append(back,brand,step);
+    const heading=document.createElement('h2');heading.id='split-screen-title';heading.className='split-page-title';heading.textContent='Dividir pagamento';
     const body=document.createElement('div');body.dataset.splitBody='';body.className='split-body';
     const error=document.createElement('p');error.dataset.splitError='';error.className='split-error';error.setAttribute('role','status');
-    modal.append(header,body);document.body.append(modal);document.body.style.overflow='hidden';back.focus();
+    body.append(heading);modal.append(header,body);document.body.append(modal);document.body.style.overflow='hidden';back.focus();
     modal.addEventListener('keydown',e=>{
       if(e.key==='Escape'){e.preventDefault();close();}
       if(e.key==='Tab'){const items=[...modal.querySelectorAll('button:not(:disabled),input:not(:disabled),a[href]')].filter(el=>el.getClientRects().length);if(!items.length)return;const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
@@ -107,14 +113,18 @@
     const total=Math.round(Number(getTotal())*100);
     function node(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n;}
     function icon(name){const n=node('i','fas '+name);n.setAttribute('aria-hidden','true');return n;}
-    const totalCard=node('div','split-total');totalCard.append(node('span','','Total do pedido'),node('strong','',money(total)));
+    const promo=node('div','split-promo');
+    const promoCopy=node('div','split-promo-copy');promoCopy.append(node('strong','','Seu pedido, do seu jeito.'),node('span','','Pague uma parte agora e o restante '+(state.deliveryType==='pickup'?'na retirada.':'na entrega.')));
+    const promoMark=icon('fa-burger');promoMark.className='fas fa-burger split-promo-mark';promo.append(promoCopy,promoMark);
+    const totalCard=node('div','split-total');const totalRow=node('div','split-total-row');totalRow.append(node('span','','Total do pedido'),node('strong','',money(total)));totalCard.append(totalRow);
     const track=node('div','split-progress');track.setAttribute('aria-hidden','true');
-    const fill=node('div','split-progress-fill');track.append(fill);
+    const fill=node('div','split-progress-fill');track.append(fill);totalCard.append(track);
     const online=node('section','split-online');
     const onlineRow=node('div','split-online-heading');
     const amount=node('input','split-amount');amount.id='split-online-amount';amount.type='text';amount.inputMode='decimal';amount.autocomplete='off';amount.placeholder='0,00';amount.maxLength=9;amount.setAttribute('aria-describedby','split-error');
     const label=node('label','split-field-label','Pagamento online');label.htmlFor=amount.id;
-    onlineRow.append(icon('fa-credit-card'),label,node('span','split-method-caption','Pix ou cartão'));
+    const onlineIcon=node('span','split-online-icon');onlineIcon.append(icon('fa-credit-card'));
+    onlineRow.append(onlineIcon,label,node('span','split-method-caption','Pix ou cartão'));
     const amountWrap=node('div','split-amount-wrap');amountWrap.append(node('span','split-currency','R$'),amount);
     online.append(onlineRow,amountWrap);
     const channel=state.deliveryType==='pickup'?'pickup':'delivery';
@@ -128,7 +138,7 @@
     const submitLabel=node('span','','Pagar online');submitBtn.replaceChildren(submitLabel,icon('fa-arrow-right'));
     const manualBtn=button('Combinar Pix pelo WhatsApp',()=>{if(!plan||onlineAvailable)return;const manual=[{method:'pix',channel,amount_cents:plan[0].amount_cents},plan[1]];submit(manual,total);},'btn-secondary');
     manualBtn.hidden=true;submitBtn.disabled=true;
-    const safe=node('div','split-secure');safe.append(icon('fa-lock'),node('span','','Pagamento seguro via InfinitePay'));
+    const safe=node('div','split-secure');safe.append(icon('fa-shield-halved'),node('span','','Pagamento seguro via InfinitePay'));
     footer.append(notice,submitBtn,manualBtn,safe);
     let plan=null;
     error.id='split-error';
@@ -146,7 +156,7 @@
     }
     amount.addEventListener('input',update);
     amount.addEventListener('blur',()=>{const cents=parseCents(amount.value);if(Number.isSafeInteger(cents)){amount.value=(cents/100).toFixed(2).replace('.',',');update();}});
-    body.append(totalCard,track,online,cash,error);modal.append(footer);update();
+    body.append(promo,totalCard,online,cash,error);modal.append(footer);update();
     const current=modal;
     try{const r=await fetch(WORKER_URL+'/split-payment/capabilities',{cache:'no-store'});onlineAvailable=r.ok&&(await r.json()).online===true;}catch(_){}
     if(modal!==current||attempt)return;
