@@ -34,7 +34,7 @@ using (payment_method is distinct from 'split' or (select public.cash_can_operat
 with check (payment_method is distinct from 'split' or (select public.cash_can_operate()));
 create policy "split orders no direct delete" on public.orders as restrictive for delete to authenticated,anon
 using (payment_method is distinct from 'split');
-create function public.split_check_balance() returns trigger language plpgsql set search_path='' as $
+create function public.split_check_balance() returns trigger language plpgsql security definer set search_path='' as $$
 declare oid uuid; expected bigint; actual bigint; n int; distinct_methods int;
 begin
  oid:=case when tg_op='DELETE' then old.order_id else new.order_id end;
@@ -43,7 +43,7 @@ begin
  select count(*),coalesce(sum(amount_cents),0),count(distinct method) into n,actual,distinct_methods from public.order_payment_parts where order_id=oid;
  if n<>2 or expected is null or actual<>expected or distinct_methods<>2 then raise exception 'Divisão inconsistente'; end if;
  return null;
-end $;
+end $$;
 revoke all on function public.split_check_balance() from public,anon,authenticated;
 create constraint trigger split_check_balance after insert or update or delete on public.order_payment_parts
 deferrable initially deferred for each row execute function public.split_check_balance();
@@ -243,13 +243,13 @@ end $$;
 revoke all on function public.split_receipt_totals(timestamptz,timestamptz) from public,anon;
 grant execute on function public.split_receipt_totals(timestamptz,timestamptz) to authenticated;
 -- Public status lookup requires the unguessable per-attempt key; returns no personal data.
-create function public.split_public_state(p_order uuid,p_key uuid) returns jsonb language plpgsql stable security definer set search_path='' as $
+create function public.split_public_state(p_order uuid,p_key uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare result jsonb;
 begin
  select jsonb_build_object('order_number',order_number,'payment_status',payment_status,'status',status,'parts',coalesce((select jsonb_agg(jsonb_build_object('part_no',p.part_no,'method',p.method,'channel',p.channel,'amount_cents',p.amount_cents,'status',p.status) order by p.part_no) from public.order_payment_parts p where p.order_id=orders.id),'[]'::jsonb))
  into result from public.orders where id=p_order and checkout_key=p_key and payment_method='split';
  return result;
-end $;
+end $$;
 revoke all on function public.split_public_state(uuid,uuid) from public;
 grant execute on function public.split_public_state(uuid,uuid) to anon,authenticated;
 create or replace function public.close_cash_register(
@@ -258,7 +258,7 @@ create or replace function public.close_cash_register(
   input_notes text default null
 )
 returns boolean language plpgsql security definer set search_path = ''
-as $
+as $$
 declare
   register_row public.cash_closings%rowtype;
   closed_time timestamptz := pg_catalog.now();
@@ -343,6 +343,34 @@ begin
 
   return true;
 end;
-$;
+$$;
+create or replace function public.claim_daylanches_print(p_owner text,p_legacy boolean)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare o public.orders%rowtype; d public.print_agent_dispatches%rowtype; n integer; first_print boolean; start_at integer; result jsonb; review_count integer;
+begin
+ select count(*) into review_count from public.print_agent_dispatches q join public.orders t on t.id=q.order_id
+ where q.confirmed_at is null and q.claimed_at<now()-interval '2 minutes' and t.deleted_at is null and t.status<>'cancelado';
+ select t.* into o from public.orders t
+ where t.deleted_at is null and t.status<>'cancelado' and (t.payment_method is distinct from 'split' or t.status<>'aguardando_pagamento')
+ and jsonb_typeof(t.items)='array' and jsonb_array_length(t.items)>0
+ and (t.printed_at is null or (t.order_source='balcao' and t.table_number is not null and t.printed_at is not null and t.created_at>=now()-interval '24 hours' and jsonb_array_length(t.items)>coalesce(t.printed_items_count,0)))
+ and not exists (select 1 from public.print_agent_dispatches q where q.order_id=t.id and q.confirmed_at is null and (not q.legacy or q.claimed_at>now()-interval '5 minutes'))
+ order by t.created_at asc,t.id limit 1 for update of t skip locked;
+ if not found then return jsonb_build_object('orders','[]'::jsonb,'review_count',review_count,'protocol',2); end if;
+ first_print:=o.printed_at is null;
+ start_at:=case when first_print then 0 else coalesce(o.printed_items_count,0) end;
+ n:=jsonb_array_length(o.items);
+ insert into public.print_agent_dispatches(order_id,owner_hash,start_count,end_count,initial_print,legacy)
+ values(o.id,p_owner,start_at,n,first_print,p_legacy)
+ on conflict(order_id) do update set claim_id=gen_random_uuid(),owner_hash=excluded.owner_hash,start_count=excluded.start_count,end_count=excluded.end_count,initial_print=excluded.initial_print,legacy=excluded.legacy,claimed_at=now(),confirmed_at=null
+ where print_agent_dispatches.confirmed_at is not null or (print_agent_dispatches.legacy and print_agent_dispatches.claimed_at<=now()-interval '5 minutes')
+ returning * into d;
+ if not found then return jsonb_build_object('orders','[]'::jsonb,'review_count',review_count,'protocol',2); end if;
+ result:=jsonb_build_object('id',o.id,'order_number',o.order_number,'created_at',o.created_at,'customer_name',o.customer_name,'customer_phone',o.customer_phone,'delivery_type',o.delivery_type,'order_source',o.order_source,'table_number',o.table_number,'payment_method',o.payment_method,'split_summary',o.split_summary,'payment_status',o.payment_status,'paid_at',o.paid_at,'status',o.status,'subtotal',o.subtotal,'delivery_fee',o.delivery_fee,'total',o.total,'items',o.items,'notes',o.notes,'customer_address_text',o.customer_address_text,'location',o.location,'printed_at',o.printed_at,'printed_items_count',o.printed_items_count,'printed_items_count_before',start_at,'print_claim_id',d.claim_id,'is_addition',not first_print);
+ if not first_print then
+ select jsonb_set(result,'{items}',coalesce(jsonb_agg(e.value order by e.ordinality),'[]'::jsonb)) into result from jsonb_array_elements(o.items) with ordinality e where e.ordinality>start_at;
+ end if;
+ return jsonb_build_object('orders',jsonb_build_array(result),'review_count',review_count,'protocol',2);
+end $$;
 notify pgrst,'reload schema';
 commit;
