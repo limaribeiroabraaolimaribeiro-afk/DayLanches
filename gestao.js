@@ -1633,11 +1633,18 @@ async function updateOrderStatus(id, status) {
 
 let _payModalResolve = null;
 let _payModalMethod  = '';
+let _payModalOrder = null;
+const _pdvPayInFlight = new Set();
 
-function openPayMethodModal() {
+function openPayMethodModal(order = null) {
   return new Promise(resolve => {
     _payModalResolve = resolve;
     _payModalMethod  = '';
+    _payModalOrder = order;
+    const splitBtn=elid('pay-modal-split-option'), split=elid('pay-modal-split-form');
+    if(splitBtn)splitBtn.hidden=!(order?.order_source==='balcao' && ['balcao','delivery'].includes(order.delivery_type) && Number(order.total)>=0.02 && !isPaidOrder(order) && !order.deleted_at && order.status!=='cancelado');
+    if(split)split.hidden=true;
+    elid('pay-split-first').value='pix';elid('pay-split-second').value='cash';elid('pay-split-value').value='';elid('pay-split-holder').value='';elid('pay-split-received').checked=false;
     const ov = elid('pay-method-overlay');
     ov.style.display = 'flex';
     document.querySelectorAll('.pay-modal-btn').forEach(b => b.classList.remove('active'));
@@ -1647,16 +1654,51 @@ function openPayMethodModal() {
 }
 
 function selectPayModalMethod(method) {
+  if(method==='split' && elid('pay-modal-split-option')?.hidden)return;
   _payModalMethod = method;
   document.querySelectorAll('.pay-modal-btn').forEach(b => b.classList.toggle('active', b.dataset.pay === method));
   const confirmBtn = elid('pay-modal-confirm');
+  elid('pay-modal-split-form').hidden=method!=='split';
+  if(method==='split'){refreshPdvSplitModal();return;}
   if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.classList.remove('disabled'); }
 }
 
+function parsePdvSplitCents(raw){
+  const v=String(raw||'').trim().replace(',','.');
+  if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(v))return NaN;
+  const [whole,fraction='']=v.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
+function readPdvSplitModal(){
+  const o=_payModalOrder;
+  const total=Math.round(Number(o?.total||0)*100),first=parsePdvSplitCents(elid('pay-split-value').value);
+  const m1=elid('pay-split-first').value,m2=elid('pay-split-second').value;
+  const hasCash=[m1,m2].includes('cash'),delivery=o?.delivery_type==='delivery',holder=delivery&&hasCash?elid('pay-split-holder').value:'store';
+  const valid=Number.isSafeInteger(total)&&Number.isSafeInteger(first)&&first>0&&first<total&&['pix','card','cash'].includes(m1)&&['pix','card','cash'].includes(m2)&&m1!==m2&&['store','driver'].includes(holder)&&(holder!=='driver'||!!o?.driver_id);
+  return {total,first,m1,m2,holder,valid,hasCash,delivery};
+}
+function refreshPdvSplitModal(){
+  if(_payModalMethod!=='split')return;
+  const a=readPdvSplitModal();
+  elid('pay-split-total').textContent='R$ '+fmt(a.total/100);
+  elid('pay-split-rest').textContent='R$ '+fmt((Number.isSafeInteger(a.first)&&a.first>0&&a.first<a.total?a.total-a.first:a.total)/100);
+  elid('pay-split-holder-wrap').hidden=!(a.delivery&&a.hasCash);
+  elid('pay-split-driver-option').disabled=!_payModalOrder?.driver_id;
+  elid('pay-split-error').textContent=a.m1===a.m2?'Selecione meios diferentes.':elid('pay-split-value').value&&!(a.first>0&&a.first<a.total)?'Informe um valor maior que zero e menor que o total.':a.holder==='driver'&&!_payModalOrder?.driver_id?'Atribua um entregador antes de confirmar.':'';
+  const btn=elid('pay-modal-confirm'),enabled=a.valid&&elid('pay-split-received').checked;
+  btn.disabled=!enabled;btn.classList.toggle('disabled',!enabled);
+}
+window.refreshPdvSplitModal=refreshPdvSplitModal;
+
 function confirmPayModal() {
   if (!_payModalMethod) return;
+  let result=_payModalMethod;
+  if(result==='split'){
+    const a=readPdvSplitModal();if(!a.valid||!elid('pay-split-received').checked)return;
+    result={type:'split',...a};
+  }
   elid('pay-method-overlay').style.display = 'none';
-  if (_payModalResolve) _payModalResolve(_payModalMethod);
+  if (_payModalResolve) _payModalResolve(result);
   _payModalResolve = null;
 }
 
@@ -1668,8 +1710,23 @@ function cancelPayModal() {
 
 async function confirmMarkAsPaid(id) {
   if(isSplitOrder(gs.orders.find(o=>o.id===id))){await openOrderDetailModal(id);return;}
-  const method = await openPayMethodModal();
+  const existing=gs.orders.find(o=>o.id===id);
+  if(!existing||existing.deleted_at||isPaidOrder(existing)||_pdvPayInFlight.has(id))return;
+  const method = await openPayMethodModal(existing);
   if (!method) return;
+  if(method.type==='split'){
+    if(_pdvPayInFlight.has(id))return;
+    _pdvPayInFlight.add(id);
+    try{
+      const {data,error}=await getSb().rpc('pdv_confirm_split_payment',{p_order:id,p_total_cents:method.total,p_first_method:method.m1,p_first_cents:method.first,p_second_method:method.m2,p_cash_holder:method.holder});
+      if(error||data!==true){toast(error?.message||'Não foi possível confirmar as duas parcelas.',true);await loadOrders();return;}
+      toast('Pagamento dividido confirmado.');
+      logAuditAction('mark_paid','order',id,existing.order_number,null,{payment_method:'split',first_method:method.m1,first_cents:method.first,second_method:method.m2,second_cents:method.total-method.first,cash_holder:method.holder});
+      await loadOrders();if(pdv.initialized){pdvRenderMesas();pdvExitTableViewIfStale();}
+    }catch(e){toast('Não foi possível confirmar. Atualize o pedido antes de repetir.',true);await loadOrders();}
+    finally{_pdvPayInFlight.delete(id);}
+    return;
+  }
 
   const actor = getCurrentActor();
   const now = new Date().toISOString();
