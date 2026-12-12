@@ -21,17 +21,17 @@ begin
  raise exception 'Informe dois meios diferentes e valores positivos' using errcode='22023';end if;
  if p_cash_holder is null or p_cash_holder not in ('store','driver') then raise exception 'Informe onde o dinheiro foi recebido' using errcode='22023';end if;
  select * into o from public.orders where id=p_order for update;
- if not found or o.order_source is distinct from 'balcao' or o.delivery_type not in ('balcao','delivery') or o.deleted_at is not null or o.status='cancelado' then raise exception 'Pedido presencial indisponível' using errcode='22023';end if;
+ if not found or o.order_source is distinct from 'balcao' or coalesce(o.delivery_type,'') not in ('balcao','delivery') or o.deleted_at is not null or o.status='cancelado' then raise exception 'Pedido presencial indisponível' using errcode='22023';end if;
  second_cents:=p_total_cents-p_first_cents;
  ch:=o.delivery_type;
  plan:=jsonb_build_array(jsonb_build_object('method',p_first_method,'channel',ch,'amount_cents',p_first_cents),jsonb_build_object('method',p_second_method,'channel',ch,'amount_cents',second_cents));
  -- Retrying the same completed request cannot create two receipts.
  if o.payment_method='split' then
   if o.payment_status='pago' and o.split_plan=plan and exists(select 1 from public.order_payment_parts p where p.order_id=o.id and p.part_no=1 and p.status='confirmed') and
-  exists(select 1 from public.order_payment_parts p where p.order_id=o.id and p.part_no=2 and p.status='confirmed') then return true;end if;
+  exists(select 1 from public.order_payment_parts p where p.order_id=o.id and p.part_no=2 and p.status='confirmed') and (p_cash_holder='driver')=exists(select 1 from public.order_payment_parts p where p.order_id=o.id and p.collected_by_driver is not null) then return true;end if;
   raise exception 'Pedido já possui pagamento dividido. Atualize a comanda.' using errcode='22023';
  end if;
- if o.paid_at is not null or coalesce(o.paid_amount,0)<>0 or o.payment_status not in ('pendente','pagamento_na_entrega') or o.payment_method not in ('a_definir','dinheiro','pix_loja','cartao_maquininha') or o.transaction_nsu is not null or o.payment_url is not null or coalesce(o.refund_amount,0)>0 then raise exception 'Pedido já possui recebimento ou cobrança. Atualize a comanda.' using errcode='22023';end if;
+ if o.paid_at is not null or coalesce(o.paid_amount,0)<>0 or coalesce(o.payment_status,'') not in ('pendente','pagamento_na_entrega') or coalesce(o.payment_method,'') not in ('a_definir','dinheiro','pix_loja','cartao_maquininha') or o.transaction_nsu is not null or o.payment_url is not null or coalesce(o.refund_amount,0)>0 then raise exception 'Pedido já possui recebimento ou cobrança. Atualize a comanda.' using errcode='22023';end if;
  if round(o.total*100)::bigint is distinct from p_total_cents then raise exception 'O total da comanda mudou. Atualize e confira os valores.' using errcode='22023';end if;
  if p_cash_holder='driver' and (ch<>'delivery' or o.driver_id is null or 'cash' not in (p_first_method,p_second_method)) then raise exception 'Atribua um entregador antes de registrar dinheiro com ele.' using errcode='22023';end if;
  select id into register_id from public.cash_closings where status='aberto' order by opened_at desc limit 1 for update;
