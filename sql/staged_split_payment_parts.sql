@@ -33,12 +33,15 @@ begin
    if current_user not in ('postgres','service_role','supabase_admin') and
      (new.split_plan is distinct from old.split_plan or new.split_summary is distinct from old.split_summary or
       new.split_link_claim is distinct from old.split_link_claim or
+      (old.split_plan is not null and new.driver_id is distinct from old.driver_id and
+       exists(select 1 from jsonb_array_elements(coalesce(old.split_summary,'[]'::jsonb)) as p where p->>'collected_by_driver' is not null)) or
       ((old.split_plan is not null or new.payment_method='split') and
        (new.payment_method is distinct from old.payment_method or new.payment_status is distinct from old.payment_status or
         new.paid_at is distinct from old.paid_at or new.paid_amount is distinct from old.paid_amount or
         new.total is distinct from old.total or new.payment_provider is distinct from old.payment_provider or
         new.payment_url is distinct from old.payment_url or new.capture_method is distinct from old.capture_method or
-        new.transaction_nsu is distinct from old.transaction_nsu or new.refund_amount is distinct from old.refund_amount or
+        new.transaction_nsu is distinct from old.transaction_nsu or new.refund_amount is distinct from old.refund_amount or new.refunded_at is distinct from old.refunded_at or
+        new.discount_amount is distinct from old.discount_amount or new.courtesy_amount is distinct from old.courtesy_amount or new.deleted_at is distinct from old.deleted_at or
         new.status in ('cancelado','finalizado') and new.status is distinct from old.status and
           (new.status='cancelado' or old.payment_status<>'pago')))) then
       raise exception 'Use os controles de pagamento dividido' using errcode='42501';
@@ -78,7 +81,14 @@ begin
    new.status:='novo'; new.payment_status:='pagamento_na_entrega';
  end if;
  new.split_plan:=jsonb_build_array(jsonb_build_object('method',a->>'method','channel',a->>'channel','amount_cents',c),jsonb_build_object('method',b->>'method','channel',b->>'channel','amount_cents',d));
- new.split_summary:=null; new.split_link_claim:=null; new.paid_at:=null; new.paid_amount:=0;
+ new.split_summary:=null; new.split_link_claim:=null;
+ new.driver_id:=null; new.driver_name:=null; new.driver_fee:=0;
+ new.created_by_user_id:=null; new.created_by_email:=null; new.handled_by_user_id:=null; new.handled_by_email:=null;
+ new.cancelled_at:=null; new.cancelled_by_user_id:=null; new.cancelled_by_email:=null; new.cancel_reason:=null;
+ new.deleted_at:=null; new.deleted_by_user_id:=null; new.deleted_by_email:=null; new.delete_reason:=null;
+ new.printed_at:=null; new.printed_items_count:=0;
+ new.accepted_at:=null; new.preparing_at:=null; new.ready_at:=null; new.out_for_delivery_at:=null;
+ new.delivered_at:=null; new.finished_at:=null; new.delivery_started_at:=null; new.delivery_completed_at:=null; new.paid_at:=null; new.paid_amount:=0;
  new.payment_provider:=null; new.payment_url:=null; new.capture_method:=null; new.transaction_nsu:=null;
  new.receipt_url:=null; new.paid_by_user_id:=null; new.paid_by_email:=null;
  new.refund_amount:=0; new.refunded_at:=null;
@@ -208,5 +218,15 @@ begin
 end $$;
 revoke all on function public.split_receipt_totals(timestamptz,timestamptz) from public,anon;
 grant execute on function public.split_receipt_totals(timestamptz,timestamptz) to authenticated;
+-- Public status lookup requires the unguessable per-attempt key; returns no personal data.
+create function public.split_public_state(p_order uuid,p_key uuid) returns jsonb language plpgsql stable security definer set search_path='' as $
+declare result jsonb;
+begin
+ select jsonb_build_object('order_number',order_number,'payment_status',payment_status,'status',status,'parts',coalesce(split_summary,'[]'::jsonb))
+ into result from public.orders where id=p_order and checkout_key=p_key and payment_method='split';
+ return result;
+end $;
+revoke all on function public.split_public_state(uuid,uuid) from public;
+grant execute on function public.split_public_state(uuid,uuid) to anon,authenticated;
 notify pgrst,'reload schema';
 commit;
