@@ -3774,3 +3774,6 @@ body.is-balcao .dash-header { display: none !important; }
 #pay-split-error:empty { display:none; }
 
 #pdv-split-plan[hidden]{display:none!important}.pdv-delivery-split-btn{grid-column:1/-1;flex-direction:row!important;justify-content:center}#pdv-split-error{color:var(--danger);font-size:.75rem}#pdv-split-error:empty{display:none}.pdv-split-help{color:var(--text-med);font-size:.75rem}
+
+/* Payment notes remain distinct from kitchen instructions. */
+.pdv-split-summary{background:var(--primary-light);border-radius:10px;padding:10px 12px;font-size:.82rem;font-weight:700;color:var(--primary-dark);overflow-wrap:anywhere}.payment-note-display{display:grid;gap:4px;padding:10px 12px;margin:8px 0;background:#fff4e9;border-radius:8px;font-size:.8rem;overflow-wrap:anywhere}.payment-note-display span{white-space:pre-wrap}.oc>.payment-note-display{margin:8px 12px}.pdv-split-form textarea{resize:vertical}
