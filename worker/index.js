@@ -185,7 +185,7 @@ async function handleCreatePayment(request, env) {
   try { body = await request.json(); }
   catch { return json({ error: 'Invalid JSON' }, 400); }
 
-  const { orderNumber } = body;
+  const { orderNumber, checkoutKey } = body;
   if (!orderNumber) return json({ error: 'orderNumber required' }, 400);
 
   /* 1. Buscar pedido no Supabase */
@@ -193,6 +193,11 @@ async function handleCreatePayment(request, env) {
     `order_number=eq.${encodeURIComponent(orderNumber)}&select=*`);
   if (!orders?.length) return json({ error: 'Order not found' }, 404);
   const order = orders[0];
+  if (checkoutKey || orders.some(o => o.split_online_cents != null)) {
+    const match = orders.find(o => o.split_online_cents != null && o.checkout_key === checkoutKey);
+    if (!match) return json({error:'Pedido não encontrado'},404);
+    return createSplitCheckout(match, env);
+  }
 
   /* 2. Montar itens InfinitePay (preços em centavos, inteiros) */
   const rawItems = Array.isArray(order.items) ? order.items : [];
@@ -267,6 +272,72 @@ async function handleCreatePayment(request, env) {
   return json({ checkoutUrl });
 }
 
+async function createSplitCheckout(order, env) {
+  const cents = order.split_online_cents;
+  if (!Number.isSafeInteger(cents) || cents < 200 || cents >= Math.round(Number(order.total)*100) ||
+      order.payment_method !== 'split' || order.status !== 'aguardando_pagamento' ||
+      order.split_online_confirmed_at) return json({error:'Divisão indisponível'},409);
+  // Single-payment link is mandatory for this feature. Fail closed if not configured.
+  if (!env.INFINITEPAY_API_KEY) return json({error:'Pagamento dividido indisponível'},503);
+  if (order.payment_url) return json({checkoutUrl:order.payment_url});
+  const claim = await fetch(env.SUPABASE_URL+'/rest/v1/orders?id=eq.'+encodeURIComponent(order.id)+'&split_checkout_claimed_at=is.null&status=eq.aguardando_pagamento', {
+    method:'PATCH',headers:sbHeaders(env),body:JSON.stringify({split_checkout_claimed_at:new Date().toISOString()})
+  });
+  if (!claim.ok) return json({error:'Falha ao reservar cobrança'},502);
+  const rows = await claim.json().catch(()=>[]);
+  if (!rows.length) return json({error:'Cobrança em processamento. Consulte a loja se persistir.'},409);
+  const siteUrl=env.SITE_URL || 'https://www.daylanches.com.br';
+  const webhookUrl=env.WEBHOOK_URL || 'https://api.daylanches.com.br/infinitepay/webhook';
+  const res=await fetch('https://api.checkout.infinitepay.io/links',{
+    method:'POST',headers:{'Content-Type':'application/json','X-Api-Key':env.INFINITEPAY_API_KEY},
+    body:JSON.stringify({handle:env.INFINITEPAY_HANDLE,order_nsu:'split:'+order.checkout_key,
+      redirect_url:siteUrl+'/obrigado.html?pedido='+encodeURIComponent(order.order_number)+'&dividido=1',
+      webhook_url:webhookUrl,options:{single_payment:true},
+      items:[{quantity:1,price:cents,description:'Pagamento parcial DayLanches'}]})
+  });
+  if (!res.ok) return json({error:'Falha na cobrança parcial. Consulte a loja.'},502);
+  const data=await res.json();
+  const checkoutUrl=data.url || data.payment_url || data.link || data.checkout_url || data.short_url || data.payment_link;
+  if (typeof checkoutUrl!=='string' || !checkoutUrl.startsWith('https://')) return json({error:'Link inválido'},502);
+  const saved=await sbPatch(env,'orders','id=eq.'+encodeURIComponent(order.id)+'&split_online_confirmed_at=is.null',{
+    payment_url:checkoutUrl,payment_status:'checkout_criado',updated_at:new Date().toISOString()
+  });
+  if (!saved.ok) return json({error:'Falha ao registrar link'},502);
+  return json({checkoutUrl});
+}
+
+async function confirmSplitCheckout(payload, orderNsu, env) {
+  const key=orderNsu.slice(6);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) return json({error:'Identificador inválido'},400);
+  const rows=await sbGet(env,'orders','checkout_key=eq.'+encodeURIComponent(key)+'&payment_method=eq.split&select=*');
+  if (!Array.isArray(rows)||rows.length!==1) return json({error:'Pedido não encontrado'},404);
+  const order=rows[0];
+  if (order.split_online_confirmed_at) {
+    return order.transaction_nsu===payload.transaction_nsu ? json({ok:true}) : json({error:'Transação divergente; revisão necessária'},409);
+  }
+  if (order.status==='cancelado' || !order.split_checkout_claimed_at) return json({error:'Pedido indisponível; revisão necessária'},409);
+  const transaction=payload.transaction_nsu, slug=payload.invoice_slug || payload.slug;
+  if (typeof transaction!=='string'||!transaction||typeof slug!=='string'||!slug) return json({error:'Dados de verificação ausentes'},400);
+  const headers={'Content-Type':'application/json'};
+  if (env.INFINITEPAY_API_KEY) headers['X-Api-Key']=env.INFINITEPAY_API_KEY;
+  const verified=await fetch('https://api.checkout.infinitepay.io/payment_check',{
+    method:'POST',headers,body:JSON.stringify({handle:env.INFINITEPAY_HANDLE,order_nsu:orderNsu,transaction_nsu:transaction,slug})
+  });
+  if (!verified.ok) return json({error:'Não foi possível verificar pagamento'},502);
+  const check=await verified.json();
+  // amount é o valor contratado; paid_amount pode incluir tarifas do comprador.
+  if (check.success!==true || check.paid!==true || Number(check.amount)!==order.split_online_cents ||
+      !['pix','credit_card','debit_card'].includes(check.capture_method)) return json({error:'Pagamento não confirmado ou divergente'},409);
+  const now=new Date().toISOString();
+  const saved=await sbPatch(env,'orders','id=eq.'+encodeURIComponent(order.id)+'&split_online_confirmed_at=is.null&status=eq.aguardando_pagamento',{
+    split_online_confirmed_at:now,paid_amount:order.split_online_cents/100,transaction_nsu:transaction,
+    capture_method:check.capture_method,payment_status:'parcialmente_pago',status:'novo',updated_at:now
+  });
+  if (!saved.ok) return json({error:'Falha ao registrar pagamento parcial'},502);
+  // Não envia a mensagem antiga "pagamento confirmado" para um pedido com saldo.
+  return json({ok:true});
+}
+
 /* ══════════════════════════════════════════════════════════
    POST /infinitepay/webhook
 ══════════════════════════════════════════════════════════ */
@@ -282,6 +353,7 @@ async function handleWebhook(request, env) {
     return json({ ok: true });
   }
 
+  if (typeof orderNsu === 'string' && orderNsu.startsWith('split:')) return confirmSplitCheckout(payload, orderNsu, env);
   /* Buscar pedido completo para enviar WhatsApp depois */
   const orders = await sbGet(env, 'orders',
     `order_number=eq.${encodeURIComponent(orderNsu)}&select=*`);
@@ -292,6 +364,7 @@ async function handleWebhook(request, env) {
   }
 
   const order     = orders[0];
+  if (order.split_online_cents != null) return json({error:'Identificador de pagamento dividido inválido'},400);
   const orderId   = order.id;
   const paidCents = Number(payload.paid_amount || payload.amount || 0);
   const paidBRL   = paidCents > 0 ? paidCents / 100 : null;
