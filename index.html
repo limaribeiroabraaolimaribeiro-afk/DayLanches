@@ -327,6 +327,20 @@
             </div>
             <i class="fas fa-chevron-right pay-method-arrow"></i>
           </button>
+          <details id="split-payment" style="border:1px solid #e5e5e5;border-radius:14px;padding:12px">
+            <summary style="cursor:pointer;font-weight:700;color:#333;padding:8px"><i class="fas fa-wallet" style="color:#f97316"></i> Dividir pagamento</summary>
+            <p class="info-txt" style="margin:8px 0">Pague uma parte online (Pix ou cartão) e o restante na entrega ou retirada.</p>
+            <label class="form-label" for="split-online">Valor a pagar online (R$)</label>
+            <input class="form-input" id="split-online" type="number" inputmode="decimal" min="2" step="0.01" placeholder="Ex.: 50,00" oninput="refreshSplitPayment()">
+            <label class="form-label" for="split-balance-method" style="margin-top:12px">Como pagar o restante</label>
+            <select class="form-input" id="split-balance-method" onchange="refreshSplitPayment()">
+              <option value="dinheiro">Dinheiro</option>
+              <option value="cartao_maquininha">Cartão na entrega/retirada</option>
+              <option value="pix_loja">Pix na entrega/retirada</option>
+            </select>
+            <p class="info-txt" style="margin:12px 0" aria-live="polite" id="split-preview">Informe o primeiro valor.</p>
+            <button class="btn-primary" id="split-confirm" style="width:100%" onclick="handleOnlinePayment('split')">Pagar primeira parte</button>
+          </details>
           <button class="pay-method-btn" onclick="handleCashPayment()">
             <div class="pm-icon pm-cash-ico"><i class="fas fa-money-bill-wave"></i></div>
             <div class="pm-text"><strong>Dinheiro</strong><small>Pague em dinheiro na entrega/retirada</small></div>
@@ -670,6 +684,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=6"></script>
-<script src="script.js?v=26"></script>
+<script src="script.js?v=27-split"></script>
 </body>
 </html>
