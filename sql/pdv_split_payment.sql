@@ -151,5 +151,86 @@ begin
   return true;
 end;
 $function$;
+create or replace function public.split_validate_order() returns trigger language plpgsql set search_path='' as $$
+declare a jsonb; b jsonb; c bigint; d bigint; expected bigint;
+begin
+ if tg_op='UPDATE' then
+   if current_user not in ('postgres','service_role','supabase_admin') and
+     (new.split_plan is distinct from old.split_plan or new.split_summary is distinct from old.split_summary or
+      new.split_link_claim is distinct from old.split_link_claim or
+      (old.split_plan is not null and new.driver_id is distinct from old.driver_id and
+       exists(select 1 from jsonb_array_elements(coalesce(old.split_summary,'[]'::jsonb)) as p where p->>'collected_by_driver' is not null)) or
+      ((old.split_plan is not null or new.payment_method='split') and
+       (new.checkout_key is distinct from old.checkout_key or new.payment_method is distinct from old.payment_method or new.payment_status is distinct from old.payment_status or
+        new.paid_at is distinct from old.paid_at or new.paid_amount is distinct from old.paid_amount or
+        new.total is distinct from old.total or new.payment_provider is distinct from old.payment_provider or
+        new.payment_url is distinct from old.payment_url or new.capture_method is distinct from old.capture_method or
+        new.transaction_nsu is distinct from old.transaction_nsu or new.refund_amount is distinct from old.refund_amount or new.refunded_at is distinct from old.refunded_at or
+        new.discount_amount is distinct from old.discount_amount or new.courtesy_amount is distinct from old.courtesy_amount or new.deleted_at is distinct from old.deleted_at or
+        new.status is distinct from old.status and
+          (new.status='cancelado' or (new.status='finalizado' and old.payment_status<>'pago') or old.status='aguardando_pagamento')))) then
+      raise exception 'Use os controles de pagamento dividido' using errcode='42501';
+   end if;
+   return new;
+ end if;
+ if new.payment_method is distinct from 'split' then
+   if new.split_plan is not null or new.split_summary is not null or new.split_link_claim is not null then
+     raise exception 'Plano de pagamento inválido' using errcode='22023';
+   end if;
+   return new;
+ end if;
+ if new.order_source='balcao' then
+   if current_user='anon' then raise exception 'Acesso ao balcão não autorizado' using errcode='42501'; end if;
+   if not public.cash_can_operate() then raise exception 'Acesso ao balcão não autorizado' using errcode='42501'; end if;
+   if new.delivery_type is distinct from 'delivery' or new.split_plan->0->>'channel' is distinct from 'delivery' or new.split_plan->1->>'channel' is distinct from 'delivery' then raise exception 'Plano presencial inválido' using errcode='22023';end if;
+ elsif new.order_source is distinct from 'site' then
+   raise exception 'Origem inválida' using errcode='22023';
+ end if;
+ if new.delivery_type not in ('delivery','pickup') or
+    new.checkout_key is null or jsonb_typeof(new.split_plan) is distinct from 'array' then
+    raise exception 'Plano inválido' using errcode='22023';
+ end if;
+ if jsonb_array_length(new.split_plan)<>2 then raise exception 'Informe duas parcelas' using errcode='22023'; end if;
+ a:=new.split_plan->0; b:=new.split_plan->1;
+ if jsonb_typeof(a->'amount_cents') is distinct from 'number' or jsonb_typeof(b->'amount_cents') is distinct from 'number'
+    or (a->>'amount_cents') !~ '^[0-9]{1,9}$' or (b->>'amount_cents') !~ '^[0-9]{1,9}$' then
+    raise exception 'Valores inválidos' using errcode='22023';
+ end if;
+ c:=(a->>'amount_cents')::bigint; d:=(b->>'amount_cents')::bigint; expected:=round(new.total*100)::bigint;
+ if expected is null or c<=0 or d<=0 or c+d<>expected or
+    a->>'method' is null or b->>'method' is null or a->>'method'=b->>'method' or
+    b->>'method' not in ('cash','pix','card') or
+    b->>'channel' is distinct from new.delivery_type then raise exception 'Divisão inválida' using errcode='22023'; end if;
+ if a->>'channel'='online' then
+   if c<200 or not ((a->>'method'='online' and b->>'method'='cash') or (a->>'method'='card' and b->>'method' in ('cash','pix'))) then
+    raise exception 'Combinação online inválida' using errcode='22023';
+   end if;
+   new.status:='aguardando_pagamento'; new.payment_status:='aguardando_pagamento';
+ else
+   if a->>'channel' is distinct from new.delivery_type or a->>'method' not in ('pix','card','cash') then
+     raise exception 'Combinação inválida' using errcode='22023';
+   end if;
+   new.status:='novo'; new.payment_status:='pagamento_na_entrega';
+ end if;
+ new.split_plan:=jsonb_build_array(jsonb_build_object('method',a->>'method','channel',a->>'channel','amount_cents',c),jsonb_build_object('method',b->>'method','channel',b->>'channel','amount_cents',d));
+ new.split_summary:=null; new.split_link_claim:=null;
+ new.driver_id:=null; new.driver_name:=null; new.driver_fee:=0;
+ if new.order_source='balcao' then
+  new.created_by_user_id:=auth.uid();new.handled_by_user_id:=auth.uid();
+  new.created_by_email:=null;new.handled_by_email:=null;
+ else
+  new.created_by_user_id:=null;new.created_by_email:=null;new.handled_by_user_id:=null;new.handled_by_email:=null;
+ end if;
+ new.cancelled_at:=null; new.cancelled_by_user_id:=null; new.cancelled_by_email:=null; new.cancel_reason:=null;
+ new.deleted_at:=null; new.deleted_by_user_id:=null; new.deleted_by_email:=null; new.delete_reason:=null;
+ new.printed_at:=null; new.printed_items_count:=0;
+ new.accepted_at:=null; new.preparing_at:=null; new.ready_at:=null; new.out_for_delivery_at:=null;
+ new.delivered_at:=null; new.finished_at:=null; new.delivery_started_at:=null; new.delivery_completed_at:=null; new.paid_at:=null; new.paid_amount:=0;
+ new.payment_provider:=null; new.payment_url:=null; new.capture_method:=null; new.transaction_nsu:=null;
+ new.receipt_url:=null; new.paid_by_user_id:=null; new.paid_by_email:=null;
+ new.refund_amount:=0; new.refunded_at:=null; new.discount_amount:=0; new.courtesy_amount:=0;
+ return new;
+end $$;
+
 notify pgrst,'reload schema';
 commit;
