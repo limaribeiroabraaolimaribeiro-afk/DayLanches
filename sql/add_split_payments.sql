@@ -150,4 +150,99 @@ end;
 $$;
 revoke all on function public.record_split_balance(uuid,boolean) from public,anon;
 grant execute on function public.record_split_balance(uuid,boolean) to authenticated;
+create or replace function public.close_cash_register(
+  input_cash_id uuid,
+  input_counted_amount numeric,
+  input_notes text default null
+)
+returns boolean language plpgsql security definer set search_path = ''
+as $
+declare
+  register_row public.cash_closings%rowtype;
+  closed_time timestamptz := pg_catalog.now();
+  paid_cash numeric := 0;
+  paid_pix numeric := 0;
+  paid_card numeric := 0;
+  paid_online numeric := 0;
+  paid_fees numeric := 0;
+  expected_amount numeric := 0;
+begin
+  if not public.cash_can_operate() then
+    raise exception 'Acesso ao caixa não autorizado' using errcode = '42501';
+  end if;
+  if input_cash_id is null then
+    raise exception 'Caixa inválido' using errcode = '22023';
+  end if;
+  if input_counted_amount is null
+     or input_counted_amount < 0 or input_counted_amount > 10000000
+     or input_counted_amount::text = 'NaN' then
+    raise exception 'Valor contado inválido' using errcode = '22023';
+  end if;
+  if length(coalesce(input_notes,'')) > 1000 then
+    raise exception 'Observação muito longa' using errcode = '22023';
+  end if;
+
+  select * into register_row
+  from public.cash_closings
+  where id = input_cash_id and status = 'aberto'
+  for update;
+  if not found then
+    raise exception 'Caixa não está aberto' using errcode = '22023';
+  end if;
+
+  -- Lançamento por data de recebimento/repasse: não pelo valor total do pedido.
+  select
+    coalesce(sum(case when o.split_online_cents is null and o.payment_method in ('dinheiro','cash')
+        and o.paid_at between register_row.opened_at and closed_time then o.total
+      when o.split_balance_method='dinheiro'
+        and o.split_cash_remitted_at between register_row.opened_at and closed_time
+        then o.total-o.split_online_cents::numeric/100 else 0 end),0),
+    coalesce(sum(case when o.split_online_cents is null and o.payment_method='pix_loja'
+        and o.paid_at between register_row.opened_at and closed_time then o.total
+      when o.split_balance_method='pix_loja'
+        and o.split_balance_received_at between register_row.opened_at and closed_time
+        then o.total-o.split_online_cents::numeric/100 else 0 end),0),
+    coalesce(sum(case when o.split_online_cents is null and o.payment_method='cartao_maquininha'
+        and o.paid_at between register_row.opened_at and closed_time then o.total
+      when o.split_balance_method='cartao_maquininha'
+        and o.split_balance_received_at between register_row.opened_at and closed_time
+        then o.total-o.split_online_cents::numeric/100 else 0 end),0),
+    coalesce(sum(case when o.split_online_cents is not null
+        and o.split_online_confirmed_at between register_row.opened_at and closed_time
+        then o.split_online_cents::numeric/100
+      when o.split_online_cents is null and o.payment_method not in ('pix_loja','cartao_maquininha','dinheiro','cash')
+        and o.paid_at between register_row.opened_at and closed_time
+        and (o.payment_provider='infinitepay' or nullif(o.capture_method,'') is not null
+          or lower(coalesce(o.payment_method,'')) like '%pix%'
+          or lower(coalesce(o.payment_method,'')) like '%card%'
+          or lower(coalesce(o.payment_method,'')) like '%online%') then o.total else 0 end),0),
+    coalesce(sum(o.delivery_fee) filter (where o.paid_at between register_row.opened_at and closed_time),0)
+  into paid_cash, paid_pix, paid_card, paid_online, paid_fees
+  from public.orders o
+  where o.status is distinct from 'cancelado'
+    and o.payment_status is distinct from 'estornado';
+
+  expected_amount := coalesce(register_row.opening_amount,0) + paid_cash;
+
+  update public.cash_closings
+  set closed_at = closed_time, status = 'fechado',
+      closed_by_user_id = auth.uid(),
+      closed_by_email = (select u.email from auth.users u where u.id = auth.uid()),
+      cash_sales_total = paid_cash, pix_sales_total = paid_pix,
+      card_sales_total = paid_card, online_sales_total = paid_online,
+      delivery_fee_total = paid_fees,
+      expected_cash_amount = expected_amount,
+      counted_cash_amount = round(input_counted_amount,2),
+      difference_amount = round(input_counted_amount,2) - expected_amount,
+      notes = nullif(btrim(input_notes),''),
+      updated_at = closed_time
+  where id = register_row.id;
+
+  return true;
+end;
+$;
+
+
+revoke all on function public.close_cash_register(uuid,numeric,text) from public,anon;
+grant execute on function public.close_cash_register(uuid,numeric,text) to authenticated;
 commit;
