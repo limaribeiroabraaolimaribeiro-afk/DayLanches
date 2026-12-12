@@ -64,7 +64,16 @@
       }
       finishManual(status);
     }catch(e){if(error)error.textContent=e?.message||'Falha ao registrar pedido. Tente novamente.';else showToast('Não foi possível registrar o pedido.');}
-    finally{busy=false;state.submittingOrder=false;controls.forEach(e=>e.disabled=false);if(attempt&&error?.isConnected){controls.forEach(e=>{if(e.tagName==='INPUT'||e.tagName==='SELECT')e.disabled=true;});const retry=controls.find(e=>e.dataset.splitSubmit==='true');if(retry)retry.textContent='Continuar pedido';}}
+    finally{
+      busy=false;state.submittingOrder=false;
+      controls.forEach(e=>e.disabled=false);
+      if(error?.isConnected && attempt){
+        controls.forEach(e=>e.disabled=true);
+        error.textContent+=' Volte e abra Dividir pagamento para retomar este pedido.';
+      }else if(error?.isConnected){
+        body.querySelector('input')?.dispatchEvent(new Event('input'));
+      }
+    }
   }
   window.openSplitPayment=async function(){
     if(busy||modal||state.submittingOrder)return;
@@ -124,7 +133,7 @@
     body.append(totalCard,intro,online,cash,notice,error,footer);update();
     const current=modal;
     try{const r=await fetch(WORKER_URL+'/split-payment/capabilities',{cache:'no-store'});onlineAvailable=r.ok&&(await r.json()).online===true;}catch(_){}
-    if(modal!==current)return;
+    if(modal!==current||attempt)return;
     notice.textContent=onlineAvailable?'Você será direcionado ao checkout seguro da InfinitePay.':'Pagamento parcial automático temporariamente indisponível. Você pode combinar o Pix antecipado com a loja pelo WhatsApp; o restante será em dinheiro.';
     manualBtn.hidden=onlineAvailable;
     update();
