@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="gestao.css?v=26">
+  <link rel="stylesheet" href="gestao.css?v=27">
 </head>
 <body>
 
@@ -156,6 +156,7 @@
         </div>
         <div class="filter-row">
           <button class="filter-btn active" id="fbtn-all"               onclick="filterOrders('all',this)">Todos <span class="filter-count" id="filter-count-all"></span></button>
+          <button class="filter-btn" id="fbtn-aguardando_pagamento" onclick="filterOrders('aguardando_pagamento',this)">Aguardando pagamento <span class="filter-count" id="filter-count-aguardando_pagamento"></span></button>
           <button class="filter-btn" id="fbtn-novo"                     onclick="filterOrders('novo',this)">Novos <span class="filter-count" id="filter-count-novo"></span></button>
           <button class="filter-btn" id="fbtn-em_preparo"               onclick="filterOrders('em_preparo',this)">Em preparo <span class="filter-count" id="filter-count-em_preparo"></span></button>
           <button class="filter-btn" id="fbtn-saiu_para_entrega"        onclick="filterOrders('saiu_para_entrega',this)">Saiu p/ entrega <span class="filter-count" id="filter-count-saiu_para_entrega"></span></button>
@@ -1265,7 +1266,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=1"></script>
-<script src="gestao.js?v=42"></script>
+<script src="gestao.js?v=43"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
