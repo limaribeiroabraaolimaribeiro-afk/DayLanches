@@ -578,6 +578,7 @@ const state = {
      falhou: a repetição não pode virar um pedido novo. */
   pendingOrderNumber: null,
   pendingPaymentPlan: null,
+  pendingSplitKey: null,
 };
 
 /* Desabilita/reabilita visualmente todos os botões que iniciam um checkout
@@ -1021,6 +1022,7 @@ async function handleOnlinePayment(method) {
       state.orderId = Math.floor(Math.random() * 90000) + 10000;
       state.pendingOrderNumber = `DL-${state.orderId}`;
       state.pendingPaymentPlan = paymentPlan;
+      state.pendingSplitKey = splitPlan ? crypto.randomUUID() : null;
     }
     const orderNumber = state.pendingOrderNumber;
 
@@ -1045,7 +1047,7 @@ async function handleOnlinePayment(method) {
         delivery_fee:     getDeliveryFee(),
         total:            getTotal(),
         payment_method:   method,
-        ...(splitPlan || {}),
+        ...(splitPlan ? {...splitPlan, checkout_key: state.pendingSplitKey} : {}),
         payment_status:   'aguardando_pagamento',
         payment_provider: 'infinitepay',
         notes:            f.notes || '',
@@ -1072,6 +1074,7 @@ async function handleOnlinePayment(method) {
         showToast('Não foi possível registrar seu pedido. Tente novamente.');
         state.pendingOrderNumber = null;
         state.pendingPaymentPlan = null;
+        state.pendingSplitKey = null;
         return;
       }
     }
@@ -1083,7 +1086,7 @@ async function handleOnlinePayment(method) {
       const res = await fetch(`${WORKER_URL}/create-payment`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ orderNumber }),
+        body:    JSON.stringify({ orderNumber, ...(splitPlan ? {checkoutKey: state.pendingSplitKey} : {}) }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1111,6 +1114,7 @@ async function handleOnlinePayment(method) {
     /* 4. Redirecionar para checkout InfinitePay */
     state.pendingOrderNumber = null;
     state.pendingPaymentPlan = null;
+        state.pendingSplitKey = null;
     window.location.href = checkoutUrl;
   } finally {
     state.submittingOrder = false;
