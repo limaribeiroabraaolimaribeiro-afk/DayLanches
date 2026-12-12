@@ -3755,3 +3755,20 @@ body.is-balcao .dash-header { display: none !important; }
  .oc-field:nth-last-child(2) { border-bottom:1px solid var(--border); }
  .oc-footer-actions { min-width:0; flex-wrap:wrap; }
 }
+
+/* PDV split payment uses the same payment modal and DayLanches identity. */
+#pay-method-overlay [hidden] { display:none!important; }
+#pay-method-overlay .gestao-modal { max-height:calc(100dvh - 24px); overflow-y:auto; }
+.pay-modal-split-btn { grid-column:1/-1; flex-direction:row!important; justify-content:center; gap:8px; }
+.pdv-split-form { display:grid; gap:10px; margin-top:12px; text-align:left; }
+.pdv-split-total,.pdv-split-balance { background:var(--primary-light); padding:10px 12px; border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.pdv-split-total strong,.pdv-split-balance strong { color:var(--primary-dark); font-size:1.05rem; white-space:nowrap; }
+.pdv-split-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; align-items:end; }
+.pdv-split-form label,.pdv-split-balance span,.pdv-split-total span { font-size:.75rem; font-weight:600; color:var(--text-med); }
+.pdv-split-form label:not(.pdv-split-ack) { display:grid; gap:4px; min-width:0; }
+.pdv-split-form .form-input { width:100%; min-width:0; padding:9px; }
+.pdv-split-balance { flex-direction:column; align-items:flex-start; padding:7px 10px; }
+.pdv-split-ack { display:flex; align-items:flex-start; gap:8px; cursor:pointer; line-height:1.4; }
+.pdv-split-ack input { accent-color:var(--primary); flex:none; width:18px; height:18px; }
+#pay-split-error { font-size:.75rem; color:var(--danger); margin:0; }
+#pay-split-error:empty { display:none; }
