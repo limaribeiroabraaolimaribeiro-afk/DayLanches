@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="gestao.css?v=27">
+  <link rel="stylesheet" href="gestao.css?v=28">
 </head>
 <body>
 
@@ -1139,6 +1139,21 @@
         <button type="button" class="pay-modal-btn" data-pay="dinheiro" onclick="selectPayModalMethod('dinheiro')"><i class="fas fa-money-bill-wave"></i><span>Dinheiro</span></button>
         <button type="button" class="pay-modal-btn" data-pay="pix_loja" onclick="selectPayModalMethod('pix_loja')"><i class="fas fa-qrcode"></i><span>Pix</span></button>
         <button type="button" class="pay-modal-btn" data-pay="cartao_maquininha" onclick="selectPayModalMethod('cartao_maquininha')"><i class="fas fa-credit-card"></i><span>Cartão</span></button>
+        <button type="button" class="pay-modal-btn pay-modal-split-btn" id="pay-modal-split-option" data-pay="split" hidden onclick="selectPayModalMethod('split')"><i class="fas fa-wallet"></i><span>Dividir pagamento</span></button>
+      </div>
+      <div id="pay-modal-split-form" class="pdv-split-form" hidden>
+        <div class="pdv-split-total"><span>Total da comanda</span><strong id="pay-split-total">R$ 0,00</strong></div>
+        <div class="pdv-split-row">
+          <label>Primeiro meio<select class="form-input" id="pay-split-first" onchange="refreshPdvSplitModal()"><option value="pix">Pix</option><option value="card">Cartão</option><option value="cash">Dinheiro</option></select></label>
+          <label>Valor (R$)<input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" class="form-input" id="pay-split-value" oninput="refreshPdvSplitModal()"></label>
+        </div>
+        <div class="pdv-split-row">
+          <label>Segundo meio<select class="form-input" id="pay-split-second" onchange="refreshPdvSplitModal()"><option value="cash">Dinheiro</option><option value="pix">Pix</option><option value="card">Cartão</option></select></label>
+          <div class="pdv-split-balance"><span>Restante</span><strong id="pay-split-rest">R$ 0,00</strong></div>
+        </div>
+        <label id="pay-split-holder-wrap" hidden>Onde está o dinheiro?<select id="pay-split-holder" class="form-input" onchange="refreshPdvSplitModal()"><option value="">Selecione</option><option value="store">No caixa da loja</option><option value="driver" id="pay-split-driver-option">Com o entregador</option></select></label>
+        <p id="pay-split-error" role="status"></p>
+        <label class="pdv-split-ack"><input id="pay-split-received" type="checkbox" onchange="refreshPdvSplitModal()"> <span>Confirmo o recebimento real das duas parcelas.</span></label>
       </div>
     </div>
     <div class="gestao-modal-actions">
@@ -1266,7 +1281,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=1"></script>
-<script src="gestao.js?v=43"></script>
+<script src="gestao.js?v=44"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
