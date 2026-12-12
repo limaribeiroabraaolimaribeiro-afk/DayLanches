@@ -1,0 +1,142 @@
+-- Pagamento dividido: versão candidata. Aplicar em homologação antes de publicar.
+-- Valores monetários em centavos, separados do status de entrega.
+begin;
+alter table public.orders
+  add column if not exists split_online_cents integer,
+  add column if not exists split_balance_method text,
+  add column if not exists split_online_confirmed_at timestamptz,
+  add column if not exists split_balance_received_at timestamptz,
+  add column if not exists split_balance_received_by uuid,
+  add column if not exists split_cash_remitted_at timestamptz,
+  add column if not exists split_cash_remitted_by uuid;
+alter table public.orders add constraint orders_split_plan_valid check (
+  (split_online_cents is null and split_balance_method is null and split_online_confirmed_at is null
+    and split_balance_received_at is null and split_balance_received_by is null
+    and split_cash_remitted_at is null and split_cash_remitted_by is null)
+  or
+  (payment_method = 'split' and order_source = 'site'
+    and split_online_cents is not null and split_online_cents >= 200
+    and total is not null and total * 100 = round(total * 100)
+    and split_online_cents < total * 100
+    and split_balance_method is not null
+    and split_balance_method in ('dinheiro','pix_loja','cartao_maquininha')
+    and (split_balance_received_at is null or split_online_confirmed_at is not null)
+    and (split_balance_received_at is null) = (split_balance_received_by is null)
+    and (split_cash_remitted_at is null) = (split_cash_remitted_by is null)
+    and (split_cash_remitted_at is null or
+        (split_balance_method='dinheiro' and split_balance_received_at is not null))
+    and (paid_at is null or split_balance_received_at is not null)
+    and (payment_status <> 'pago' or split_balance_received_at is not null))
+);
+alter table public.orders add constraint orders_split_method_requires_plan check (
+  payment_method is distinct from 'split' or split_online_cents is not null
+);
+
+create or replace function public.guard_split_order_payment()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if TG_OP = 'INSERT' then
+    if new.split_online_cents is not null and
+      (new.split_online_confirmed_at is not null or new.split_balance_received_at is not null
+       or new.split_cash_remitted_at is not null or new.paid_at is not null
+       or new.paid_amount is not null or new.capture_method is not null
+       or new.transaction_nsu is not null or new.receipt_url is not null
+       or new.payment_url is not null or new.payment_status is distinct from 'aguardando_pagamento'
+       or new.status is distinct from 'aguardando_pagamento'
+       or new.payment_provider is distinct from 'infinitepay') then
+      raise exception 'Pedido dividido deve iniciar sem confirmação' using errcode='23514';
+    end if;
+    return new;
+  end if;
+  if old.split_online_cents is null and new.split_online_cents is null then return new; end if;
+  if old.split_online_cents is distinct from new.split_online_cents
+     or old.split_balance_method is distinct from new.split_balance_method
+     or old.total is distinct from new.total
+     or old.payment_method is distinct from new.payment_method
+     or old.order_source is distinct from new.order_source then
+    raise exception 'Plano de pagamento imutável; use fluxo de ajuste autorizado' using errcode='23514';
+  end if;
+  if old.split_online_confirmed_at is distinct from new.split_online_confirmed_at
+     or old.transaction_nsu is distinct from new.transaction_nsu
+     or old.paid_amount is distinct from new.paid_amount
+     or old.capture_method is distinct from new.capture_method then
+    if current_user not in ('service_role','postgres') or old.split_online_confirmed_at is not null
+       or new.split_online_confirmed_at is null or new.transaction_nsu is null
+       or new.paid_amount is distinct from new.split_online_cents::numeric / 100
+       or new.payment_status is distinct from 'parcialmente_pago' then
+      raise exception 'Confirmação online inválida' using errcode='42501';
+    end if;
+  end if;
+  if old.split_balance_received_at is distinct from new.split_balance_received_at
+     or old.split_balance_received_by is distinct from new.split_balance_received_by
+     or old.split_cash_remitted_at is distinct from new.split_cash_remitted_at
+     or old.split_cash_remitted_by is distinct from new.split_cash_remitted_by then
+    if current_user <> 'authenticated' then raise exception 'Operador do caixa obrigatório' using errcode='42501'; end if;
+    if not public.cash_can_operate() then raise exception 'Operador do caixa obrigatório' using errcode='42501'; end if;
+    if old.status = 'cancelado' or old.split_online_confirmed_at is null then
+      raise exception 'Pedido não está disponível para acerto' using errcode='23514';
+    end if;
+    if old.split_balance_received_at is not null and
+      (old.split_balance_received_at is distinct from new.split_balance_received_at
+       or old.split_balance_received_by is distinct from new.split_balance_received_by) then
+      raise exception 'Recebimento já registrado' using errcode='23514';
+    end if;
+    if old.split_cash_remitted_at is not null and
+      (old.split_cash_remitted_at is distinct from new.split_cash_remitted_at
+       or old.split_cash_remitted_by is distinct from new.split_cash_remitted_by) then
+      raise exception 'Repasse já registrado' using errcode='23514';
+    end if;
+    if old.split_balance_received_at is null and new.split_balance_received_at is not null then
+      new.split_balance_received_at := now();
+      new.split_balance_received_by := auth.uid();
+      new.paid_at := now();
+      new.payment_status := 'pago';
+    end if;
+    if old.split_cash_remitted_at is null and new.split_cash_remitted_at is not null then
+      new.split_cash_remitted_at := now();
+      new.split_cash_remitted_by := auth.uid();
+    end if;
+  end if;
+  if new.split_balance_received_at is null and (new.paid_at is not null or new.payment_status='pago') then
+    raise exception 'Saldo ainda não recebido' using errcode='23514';
+  end if;
+  if old.paid_at is not null and new.paid_at is distinct from old.paid_at then
+    raise exception 'Data de quitação imutável' using errcode='23514';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_split_order_payment() from public, anon, authenticated;
+create trigger orders_guard_split_payment before insert or update on public.orders
+for each row execute function public.guard_split_order_payment();
+
+-- Operações repetidas não registram novo recebimento; a autorização do caixa é feita no servidor.
+create or replace function public.record_split_balance(input_order_id uuid, input_remit boolean default false)
+returns boolean language plpgsql security invoker set search_path = '' as $$
+declare o public.orders%rowtype;
+begin
+  if not public.cash_can_operate() then raise exception 'Sem permissão de caixa' using errcode='42501'; end if;
+  select * into o from public.orders where id=input_order_id for update;
+  if not found or o.split_online_cents is null or o.split_online_confirmed_at is null
+     or o.status='cancelado' then raise exception 'Pedido dividido indisponível' using errcode='22023'; end if;
+  if input_remit then
+    if o.split_balance_method <> 'dinheiro' or o.split_balance_received_at is null then
+      raise exception 'Não há dinheiro recebido para repassar' using errcode='22023';
+    end if;
+    if o.split_cash_remitted_at is not null then return true; end if;
+    update public.orders set split_cash_remitted_at=now(),split_cash_remitted_by=auth.uid(),updated_at=now() where id=o.id;
+  else
+    if o.split_balance_received_at is not null then return true; end if;
+    update public.orders set split_balance_received_at=now(),split_balance_received_by=auth.uid(),
+      paid_at=now(),payment_status='pago',updated_at=now() where id=o.id;
+    -- Retirada: o dinheiro recebido no balcão já está na loja.
+    if o.delivery_type='pickup' and o.split_balance_method='dinheiro' then
+      update public.orders set split_cash_remitted_at=now(),split_cash_remitted_by=auth.uid(),updated_at=now() where id=o.id;
+    end if;
+  end if;
+  return true;
+end;
+$$;
+revoke all on function public.record_split_balance(uuid,boolean) from public,anon;
+grant execute on function public.record_split_balance(uuid,boolean) to authenticated;
+commit;
