@@ -1150,6 +1150,7 @@ async function refreshOrders() {
 function getTodayOrdersForPedidos() {
   const { start, end } = getSaoPauloDayRangeUTC();
   return gs.orders.filter(o => {
+    if (isArchivedReceipt(o)) return true;
     if (!o.created_at) return false;
     const d = new Date(o.created_at);
     return d >= start && d < end;
@@ -1515,7 +1516,7 @@ async function openOrderDetailModal(orderId) {
   document.body.style.overflow = 'hidden';
 }
 
-const stClassMap = { novo:'st-novo', em_preparo:'st-preparo', saiu_para_entrega:'st-entrega', finalizado:'st-finalizado', cancelado:'st-cancelado' };
+const stClassMap = { aguardando_pagamento:'st-pending', novo:'st-novo', em_preparo:'st-preparo', saiu_para_entrega:'st-entrega', finalizado:'st-finalizado', cancelado:'st-cancelado' };
 
 function showOrderDetailTab(tab) {
   document.querySelectorAll('.od-tab').forEach(b => b.classList.remove('active'));
