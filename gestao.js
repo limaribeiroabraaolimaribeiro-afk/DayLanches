@@ -1098,6 +1098,11 @@ function syncImgUrl(url) {
 /* ══════════════════════════════════════
    ORDERS
 ══════════════════════════════════════ */
+// Exclude archived unpaid tests from operations; retain late receipts for reconciliation.
+function visibleManagedOrder(o) {
+  return !o.deleted_at || (o.payment_method==='split' && (Number(o.paid_amount||0)>0 || Number(o.split_duplicate_count||0)>0));
+}
+function isArchivedReceipt(o){return !!o?.deleted_at && o.payment_method==='split';}
 async function loadOrders() {
   try {
     const { data, error } = await getSb()
@@ -1106,7 +1111,7 @@ async function loadOrders() {
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) throw error;
-    gs.orders = data || [];
+    gs.orders = (data || []).filter(visibleManagedOrder);
     gs.orders.forEach(o => { if (o.printed_at) gs.printedOrderIds.add(o.id); });
   } catch (e) {
     gs.orders = [];
@@ -1184,7 +1189,7 @@ function renderOrders() {
 
 function updateOrderFilterCounts() {
   const todayOrders = getTodayOrdersForPedidos();
-  const keys = ['all','novo','em_preparo','saiu_para_entrega','finalizado','cancelado'];
+  const keys = ['all','aguardando_pagamento','novo','em_preparo','saiu_para_entrega','finalizado','cancelado'];
   keys.forEach(k => {
     const el = elid(`filter-count-${k}`);
     if (!el) return;
@@ -1242,12 +1247,15 @@ function buildCallCustomerMessage(o) {
 }
 
 function orderCard(o) {
+  if(isArchivedReceipt(o))return '<div class="oc st-pending"><div class="oc-head"><div class="oc-head-left"><span class="oc-num">#'+esc(o.order_number||o.id)+'</span><span>Recebimento em pedido de teste arquivado</span></div><span class="oc-badge st-pending">Conciliar</span></div><div class="oc-archived-warning">Não preparar nem entregar. Valor recebido: R$ '+fmt(o.paid_amount||0)+'. Confira na InfinitePay e concilie eventual estorno.</div></div>';
   const statusLabels = {
+    aguardando_pagamento:'Aguardando pagamento',
     novo:'Novo', em_preparo:'Em preparo',
     saiu_para_entrega:'Saiu p/ entrega',
     finalizado:'Finalizado', cancelado:'Cancelado',
   };
   const stClass = {
+    aguardando_pagamento:'st-pending',
     novo:'st-novo', em_preparo:'st-preparo',
     saiu_para_entrega:'st-entrega',
     finalizado:'st-finalizado', cancelado:'st-cancelado',
@@ -1301,7 +1309,7 @@ function orderCard(o) {
         </div>
         <div class="oc-field">
           <span class="oc-field-label">Pagamento</span>
-          <span class="oc-field-value">${esc(payLabel)}${o.troco?` <small class="oc-troco">troco p/ R$ ${esc(String(o.troco))}</small>`:''}</span>
+          <span class="oc-field-value">${isSplitOrder(o)?'Pagamento dividido':esc(payLabel)}${o.troco?` <small class="oc-troco">troco p/ R$ ${esc(String(o.troco))}</small>`:''}</span>
         </div>
         <div class="oc-field">
           <span class="oc-field-label">Status pagamento</span>
@@ -1351,12 +1359,12 @@ function orderCard(o) {
       <div class="oc-footer">
         <button class="btn-oc-detail" onclick="openOrderDetailModal('${o.id}')"><i class="fas fa-eye"></i> Ver detalhes</button>
         <div class="oc-footer-actions">
-          ${o.status!=='cancelado'?`<button class="btn-oc-print" onclick="printOrderReceipt('${o.id}')">
+          ${!['cancelado','aguardando_pagamento'].includes(o.status)?`<button class="btn-oc-print" onclick="printOrderReceipt('${o.id}')">
             <i class="fas fa-receipt"></i> ${(o.printed_at || gs.printedOrderIds.has(o.id))?'Reimprimir':'Imprimir'}
           </button>`:''}
-          ${(!isPaid && !['cancelado'].includes(o.status))?`<button class="btn-oc-paid" onclick="confirmMarkAsPaid('${o.id}')"><i class="fas fa-hand-holding-dollar"></i> Pago</button>`:''}
+          ${(!isPaid && !isSplitOrder(o) && !['cancelado'].includes(o.status))?`<button class="btn-oc-paid" onclick="confirmMarkAsPaid('${o.id}')"><i class="fas fa-hand-holding-dollar"></i> Pago</button>`:''}
           ${(isPaid && !['cancelado'].includes(o.status) && !o.refund_amount)?`<button class="btn-sale-detail" onclick="applyDiscount('${o.id}')"><i class="fas fa-percent"></i></button><button class="btn-sale-detail" onclick="applyCourtesy('${o.id}')"><i class="fas fa-gift"></i></button><button class="btn-oc-cancel" onclick="refundPayment('${o.id}')"><i class="fas fa-rotate-left"></i> Estornar</button>`:''}
-          ${(!isBalcao && o.delivery_type !== 'pickup' && !o.driver_name && !['cancelado'].includes(o.status))?`<button class="btn-sale-detail" onclick="assignDriver('${o.id}')"><i class="fas fa-motorcycle"></i> Entregador</button>`:''}
+          ${(!isBalcao && o.delivery_type !== 'pickup' && !o.driver_name && !['cancelado','aguardando_pagamento'].includes(o.status))?`<button class="btn-sale-detail" onclick="assignDriver('${o.id}')"><i class="fas fa-motorcycle"></i> Entregador</button>`:''}
           ${!['finalizado','cancelado'].includes(o.status)?`<button class="btn-oc-cancel" onclick="confirmCancelOrder('${o.id}')"><i class="fas fa-ban"></i> Cancelar</button>`:''}
           <div class="oc-status-btns">${statusBtns(o)}</div>
         </div>
@@ -1387,7 +1395,7 @@ function getOrderPayStatusCls(o) {
 /* ── Order Detail Modal ── */
 async function openOrderDetailModal(orderId) {
   const o = gs.orders.find(x => x.id === orderId);
-  if (!o) return;
+  if (!o || o.deleted_at) return;
   const num = o.order_number || o.id?.slice(-8).toUpperCase() || '—';
   const items = Array.isArray(o.items) ? o.items : [];
   const date = o.created_at ? new Date(o.created_at).toLocaleString('pt-BR') : '—';
@@ -1822,10 +1830,16 @@ async function checkForNewOrders() {
       .order('created_at', { ascending: false })
       .limit(20);
     if (error) throw error;
-    const orders = data || [];
+    const rawOrders = data || [];
+    const orders = rawOrders.filter(visibleManagedOrder);
+    const previous = new Map(gs.orders.map(o=>[o.id,o]));
+    const changed = rawOrders.some(o=>previous.has(o.id) && (!visibleManagedOrder(o) || JSON.stringify(previous.get(o.id))!==JSON.stringify(o)));
     const newOnes = gs.seenOrdersInitialized
-      ? orders.filter(o => !gs.seenOrderIds.has(o.id))
+      ? orders.filter(o=>!o.deleted_at && o.status==='novo' && (!gs.seenOrderIds.has(o.id) || previous.get(o.id)?.status==='aguardando_pagamento'))
       : [];
+    const fetchedIds=new Set(rawOrders.map(o=>o.id));
+    gs.orders=[...orders,...gs.orders.filter(o=>!fetchedIds.has(o.id))].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,500);
+    if(changed && gs.section==='pedidos')renderOrders();
 
     if (newOnes.length) {
       newOnes.forEach(o => {
@@ -1867,7 +1881,7 @@ async function checkForNewOrders() {
 ══════════════════════════════════════ */
 function printOrderReceipt(orderId) {
   const o = gs.orders.find(x => x.id === orderId);
-  if (!o) return false;
+  if (!o || o.deleted_at || o.status==='aguardando_pagamento') return false;
   if (!openReceiptWindow([o])) return false;
   const wasPrinted = o.printed_at || gs.printedOrderIds.has(o.id);
   const num = o.order_number || o.id?.slice(-8).toUpperCase() || '';
@@ -2088,7 +2102,7 @@ function splitPaymentDetails(o,controls=false){
       const status=p.status==='confirmed'?'Recebido':p.status==='cancelled'?'Cancelado':p.status==='refunded'?'Estornado':p.channel==='online'?'Aguardando InfinitePay':'A receber';
       const id=esc(o.id),n=Number(p.part_no),money=fmt(Number(p.amount_cents)/100);
       let action='';
-      if(controls&&o.status!=='cancelado'&&p.status==='pending'&&p.channel!=='online')action='<button class="btn-sale-detail" onclick="confirmSplitPart(\''+id+'\','+n+')">Confirmar recebimento</button>';
+      if(controls&&!o.deleted_at&&!['cancelado','aguardando_pagamento'].includes(o.status)&&p.status==='pending'&&p.channel!=='online')action='<button class="btn-sale-detail" onclick="confirmSplitPart(\''+id+'\','+n+')">Confirmar recebimento</button>';
       if(controls&&p.status==='confirmed'&&p.collected_by_driver&&!p.remitted_at)action='<button class="btn-sale-detail" onclick="remitSplitPart(\''+id+'\','+n+')">Confirmar repasse</button>';
       return '<div class="sd-row"><span class="sd-label">'+esc(splitPartLabel(p))+' · '+esc(status)+(p.collected_by_driver?(p.remitted_at?' · Repassado':' · Com entregador'):'')+'</span><strong>R$ '+money+'</strong></div>'+action;
     }).join('')+'<div class="sd-row"><span>Confirmado</span><strong>R$ '+fmt(splitPaid(o))+'</strong></div>'+
@@ -2168,6 +2182,7 @@ function isOnlinePayment(o) {
 }
 
 const ORDER_STATUS_LABELS = {
+  aguardando_pagamento:'Aguardando pagamento',
   novo:'Novo', em_preparo:'Em preparo', saiu_para_entrega:'Saiu p/ entrega',
   finalizado:'Finalizado', cancelado:'Cancelado',
 };
