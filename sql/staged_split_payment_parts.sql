@@ -36,14 +36,14 @@ begin
       (old.split_plan is not null and new.driver_id is distinct from old.driver_id and
        exists(select 1 from jsonb_array_elements(coalesce(old.split_summary,'[]'::jsonb)) as p where p->>'collected_by_driver' is not null)) or
       ((old.split_plan is not null or new.payment_method='split') and
-       (new.payment_method is distinct from old.payment_method or new.payment_status is distinct from old.payment_status or
+       (new.checkout_key is distinct from old.checkout_key or new.payment_method is distinct from old.payment_method or new.payment_status is distinct from old.payment_status or
         new.paid_at is distinct from old.paid_at or new.paid_amount is distinct from old.paid_amount or
         new.total is distinct from old.total or new.payment_provider is distinct from old.payment_provider or
         new.payment_url is distinct from old.payment_url or new.capture_method is distinct from old.capture_method or
         new.transaction_nsu is distinct from old.transaction_nsu or new.refund_amount is distinct from old.refund_amount or new.refunded_at is distinct from old.refunded_at or
         new.discount_amount is distinct from old.discount_amount or new.courtesy_amount is distinct from old.courtesy_amount or new.deleted_at is distinct from old.deleted_at or
-        new.status in ('cancelado','finalizado') and new.status is distinct from old.status and
-          (new.status='cancelado' or old.payment_status<>'pago')))) then
+        new.status is distinct from old.status and
+          (new.status='cancelado' or (new.status='finalizado' and old.payment_status<>'pago') or old.status='aguardando_pagamento')))) then
       raise exception 'Use os controles de pagamento dividido' using errcode='42501';
    end if;
    return new;
@@ -169,7 +169,9 @@ begin
  if not found or a.channel='online' then raise exception 'Confirme via InfinitePay'; end if;
  if a.status='confirmed' then return true; end if;
  if a.status<>'pending' then raise exception 'Parcela indisponível'; end if;
- if p_driver_cash and (a.method<>'cash' or a.channel<>'delivery' or o.driver_id is null) then raise exception 'Entregador não atribuído'; end if;
+ if a.method='cash' and a.channel='delivery' and (not coalesce(p_driver_cash,false) or o.driver_id is null) then raise exception 'Entregador não atribuído'; end if;
+ if coalesce(p_driver_cash,false) and (a.method<>'cash' or a.channel<>'delivery' or o.driver_id is null) then raise exception 'Repasse inválido'; end if;
+ if exists(select 1 from public.order_payment_parts where order_id=p_order and channel='online' and status='pending') then raise exception 'Confirme primeiro o pagamento online'; end if;
  update public.order_payment_parts set status='confirmed',confirmed_at=now(),confirmed_by=auth.uid(),collected_by_driver=case when p_driver_cash then o.driver_id else null end where id=a.id;
  perform public.split_refresh(p_order); return true;
 end $$;
@@ -189,19 +191,20 @@ begin
 end $$;
 revoke all on function public.split_remit_cash(uuid,smallint) from public,anon;
 grant execute on function public.split_remit_cash(uuid,smallint) to authenticated;
-create function public.split_cancel_unpaid(p_order uuid) returns boolean language plpgsql security definer set search_path='' as $$
+create function public.split_cancel_unpaid(p_order uuid,p_reason text) returns boolean language plpgsql security definer set search_path='' as $$
 declare o public.orders%rowtype;
 begin
  if not public.cash_can_operate() then raise exception 'Não autorizado' using errcode='42501'; end if;
+ if nullif(btrim(p_reason),'') is null or length(p_reason)>1000 then raise exception 'Motivo inválido'; end if;
  select * into o from public.orders where id=p_order and payment_method='split' for update;
  if not found or o.split_link_claim is not null or exists(select 1 from public.order_payment_parts where order_id=p_order and status='confirmed') then raise exception 'Necessária conciliação antes de cancelar'; end if;
  update public.order_payment_parts set status='cancelled',method=case when method='online' then 'pix' else method end where order_id=p_order;
  perform public.split_refresh(p_order);
- update public.orders set status='cancelado',payment_status='cancelado',cancelled_at=now(),cancelled_by_user_id=auth.uid() where id=p_order;
+ update public.orders set status='cancelado',payment_status='cancelado',cancelled_at=now(),cancelled_by_user_id=auth.uid(),cancel_reason=btrim(p_reason) where id=p_order;
  return true;
 end $$;
-revoke all on function public.split_cancel_unpaid(uuid) from public,anon;
-grant execute on function public.split_cancel_unpaid(uuid) to authenticated;
+revoke all on function public.split_cancel_unpaid(uuid,text) from public,anon;
+grant execute on function public.split_cancel_unpaid(uuid,text) to authenticated;
 -- Only managers can obtain aggregate cash totals.
 create function public.split_receipt_totals(p_start timestamptz,p_end timestamptz)
 returns table(cash numeric,pix numeric,card numeric,online numeric,driver_cash_pending numeric)
@@ -222,11 +225,103 @@ grant execute on function public.split_receipt_totals(timestamptz,timestamptz) t
 create function public.split_public_state(p_order uuid,p_key uuid) returns jsonb language plpgsql stable security definer set search_path='' as $
 declare result jsonb;
 begin
- select jsonb_build_object('order_number',order_number,'payment_status',payment_status,'status',status,'parts',coalesce(split_summary,'[]'::jsonb))
+ select jsonb_build_object('order_number',order_number,'payment_status',payment_status,'status',status,'parts',coalesce((select jsonb_agg(jsonb_build_object('part_no',p.part_no,'method',p.method,'channel',p.channel,'amount_cents',p.amount_cents,'status',p.status) order by p.part_no) from public.order_payment_parts p where p.order_id=orders.id),'[]'::jsonb))
  into result from public.orders where id=p_order and checkout_key=p_key and payment_method='split';
  return result;
 end $;
 revoke all on function public.split_public_state(uuid,uuid) from public;
 grant execute on function public.split_public_state(uuid,uuid) to anon,authenticated;
+create or replace function public.close_cash_register(
+  input_cash_id uuid,
+  input_counted_amount numeric,
+  input_notes text default null
+)
+returns boolean language plpgsql security definer set search_path = ''
+as $
+declare
+  register_row public.cash_closings%rowtype;
+  closed_time timestamptz := pg_catalog.now();
+  paid_cash numeric := 0;
+  paid_pix numeric := 0;
+  paid_card numeric := 0;
+  paid_online numeric := 0;
+  paid_fees numeric := 0;
+  expected_amount numeric := 0;
+begin
+  if not public.cash_can_operate() then
+    raise exception 'Acesso ao caixa não autorizado' using errcode = '42501';
+  end if;
+  if input_cash_id is null then
+    raise exception 'Caixa inválido' using errcode = '22023';
+  end if;
+  if input_counted_amount is null
+     or input_counted_amount < 0 or input_counted_amount > 10000000
+     or input_counted_amount::text = 'NaN' then
+    raise exception 'Valor contado inválido' using errcode = '22023';
+  end if;
+  if length(coalesce(input_notes,'')) > 1000 then
+    raise exception 'Observação muito longa' using errcode = '22023';
+  end if;
+
+  select * into register_row
+  from public.cash_closings
+  where id = input_cash_id and status = 'aberto'
+  for update;
+  if not found then
+    raise exception 'Caixa não está aberto' using errcode = '22023';
+  end if;
+
+  select
+    coalesce(sum(o.total) filter (where o.payment_method = 'dinheiro'), 0),
+    coalesce(sum(o.total) filter (where o.payment_method = 'pix_loja'), 0),
+    coalesce(sum(o.total) filter (where o.payment_method = 'cartao_maquininha'), 0),
+    coalesce(sum(o.total) filter (
+      where o.payment_method not in ('pix_loja', 'cartao_maquininha')
+        and (
+          o.payment_provider = 'infinitepay'
+          or o.capture_method is not null and o.capture_method <> ''
+          or lower(coalesce(o.payment_method,'')) like '%pix%'
+          or lower(coalesce(o.payment_method,'')) like '%card%'
+          or lower(coalesce(o.payment_method,'')) like '%online%'
+        )
+    ), 0),
+    coalesce(sum(o.delivery_fee), 0)
+  into paid_cash, paid_pix, paid_card, paid_online, paid_fees
+  from public.orders o
+  where o.status is distinct from 'cancelado'
+    and o.payment_method is distinct from 'split'
+    and o.paid_at between register_row.opened_at and closed_time;
+
+  -- Parcels are counted at actual receipt, cash held by a driver only at remittance.
+  -- Keep this calculation in the SECURITY DEFINER close RPC, not the public client.
+  select paid_cash + coalesce(sum(p.amount_cents) filter(where p.method='cash' and
+    coalesce(p.remitted_at,case when p.collected_by_driver is null then p.confirmed_at end) >= register_row.opened_at and
+    coalesce(p.remitted_at,case when p.collected_by_driver is null then p.confirmed_at end) < closed_time),0)::numeric/100,
+    paid_pix + coalesce(sum(p.amount_cents) filter(where p.method='pix' and p.channel<>'online' and p.confirmed_at>=register_row.opened_at and p.confirmed_at<closed_time),0)::numeric/100,
+    paid_card + coalesce(sum(p.amount_cents) filter(where p.method='card' and p.channel<>'online' and p.confirmed_at>=register_row.opened_at and p.confirmed_at<closed_time),0)::numeric/100,
+    paid_online + coalesce(sum(p.amount_cents) filter(where p.channel='online' and p.confirmed_at>=register_row.opened_at and p.confirmed_at<closed_time),0)::numeric/100
+  into paid_cash,paid_pix,paid_card,paid_online
+  from public.order_payment_parts p where p.status='confirmed';
+  select paid_fees+coalesce(sum(o.delivery_fee),0) into paid_fees from public.orders o
+    where o.payment_method='split' and o.status is distinct from 'cancelado' and o.paid_at>=register_row.opened_at and o.paid_at<closed_time;
+  expected_amount := coalesce(register_row.opening_amount,0) + paid_cash;
+
+  update public.cash_closings
+  set closed_at = closed_time, status = 'fechado',
+      closed_by_user_id = auth.uid(),
+      closed_by_email = (select u.email from auth.users u where u.id = auth.uid()),
+      cash_sales_total = paid_cash, pix_sales_total = paid_pix,
+      card_sales_total = paid_card, online_sales_total = paid_online,
+      delivery_fee_total = paid_fees,
+      expected_cash_amount = expected_amount,
+      counted_cash_amount = round(input_counted_amount,2),
+      difference_amount = round(input_counted_amount,2) - expected_amount,
+      notes = nullif(btrim(input_notes),''),
+      updated_at = closed_time
+  where id = register_row.id;
+
+  return true;
+end;
+$;
 notify pgrst,'reload schema';
 commit;
