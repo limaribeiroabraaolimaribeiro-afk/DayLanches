@@ -52,6 +52,9 @@
       font-size: .82rem; color: #9CA3AF;
       margin-bottom: 24px;
     }
+    .split-return-summary { text-align:left; background:#f5f5f5; border-radius:12px; padding:14px; margin:16px 0; display:grid; gap:8px; font-size:.88rem; }
+    .split-return-summary[hidden], [hidden] { display:none!important; }
+    .split-return-line { display:flex; justify-content:space-between; gap:8px; }
     .ty-btns {
       display: flex; flex-direction: column; gap: 12px;
     }
@@ -85,6 +88,8 @@
     <p class="ty-order" id="ty-order"></p>
     <p class="ty-msg">Estamos aguardando a confirmação do pagamento.</p>
     <p class="ty-hint">Toque no botão abaixo para falar com a Day Lanches pelo WhatsApp.</p>
+    <section id="split-return-summary" class="split-return-summary" aria-live="polite" hidden></section>
+    <button type="button" id="split-return-retry" class="btn-back" style="margin:0 auto 12px" hidden>Verificar pagamento novamente</button>
     <div class="ty-btns">
       <button id="whatsappButton" class="btn-wapp">
         <i class="fab fa-whatsapp"></i> Falar com a Day Lanches
@@ -95,6 +100,8 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js?v=6"></script>
   <script>
     const STORE_WHATSAPP_NUMBER = '5547991559926';
 
@@ -105,6 +112,51 @@
 
     if (orderNumber) {
       document.getElementById('ty-order').textContent = 'Pedido ' + orderNumber;
+    }
+
+    if(params.get('split')==='1'){
+      const title=document.querySelector('.ty-title'),msg=document.querySelector('.ty-msg'),hint=document.querySelector('.ty-hint'),summary=document.getElementById('split-return-summary'),retry=document.getElementById('split-return-retry');
+      const icon=document.querySelector('.ty-icon');
+      title.textContent='Verificando pagamento online';
+      icon.innerHTML='<i class="fas fa-clock"></i>';
+      msg.textContent='O retorno da InfinitePay não confirma o recebimento por si só.';
+      hint.textContent='Aguarde a confirmação no sistema ou consulte novamente.';
+      retry.hidden=false;
+      const money=c=>(Number(c)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+      let attempt=null;
+      try{attempt=JSON.parse(sessionStorage.getItem('dl-split-attempt-v1')||'null');}catch(_){}
+      async function verify(){
+        if(!attempt||attempt.number!==orderNumber||!window.supabaseClient){
+          msg.textContent='Não foi possível identificar a tentativa neste navegador. Consulte a loja com o número do pedido.';
+          return false;
+        }
+        retry.disabled=true;
+        try{
+          const {data,error}=await window.supabaseClient.rpc('split_public_state',{p_order:attempt.id,p_key:attempt.key});
+          if(error||!data||data.order_number!==orderNumber)throw Error('Consulta indisponível');
+          const parts=Array.isArray(data.parts)?data.parts:[];
+          const online=parts.find(p=>p.channel==='online'),cash=parts.find(p=>p.method==='cash'&&p.channel!=='online');
+          if(!online||!cash)throw Error('Parcelas indisponíveis');
+          summary.replaceChildren();summary.hidden=false;
+          for(const [label,value] of [['Online — '+(online.status==='confirmed'?'confirmado':'aguardando confirmação'),money(online.amount_cents)],['Dinheiro — '+(cash.status==='confirmed'?'recebido':'a pagar'),money(cash.amount_cents)]]){
+            const row=document.createElement('div');row.className='split-return-line';
+            const l=document.createElement('span'),v=document.createElement('strong');l.textContent=label;v.textContent=value;row.append(l,v);summary.append(row);
+          }
+          if(data.status==='cancelado'){title.textContent='Pedido cancelado';msg.textContent='Fale com a loja para verificar a situação.';return false;}
+          if(online.status==='confirmed'){
+            title.textContent=cash.status==='confirmed'?'Pagamento confirmado!':'Pagamento online confirmado!';
+            icon.innerHTML='<i class="fas fa-check"></i>';
+            msg.textContent=cash.status==='confirmed'?'As duas parcelas foram recebidas.':'Restam '+money(cash.amount_cents)+' em dinheiro na entrega ou retirada.';
+            hint.textContent='Seu pedido foi identificado no sistema da loja.';
+            if(attempt.cartSnapshot!==undefined && localStorage.getItem('daylanches_cart')===attempt.cartSnapshot)localStorage.removeItem('daylanches_cart');
+            sessionStorage.removeItem('dl-split-attempt-v1');retry.hidden=true;return true;
+          }
+          msg.textContent='Ainda aguardamos a confirmação da InfinitePay. Não faça outro pagamento.';
+          return false;
+        }catch(_){msg.textContent='Não foi possível verificar agora. Tente novamente ou fale com a loja.';return false;}
+        finally{retry.disabled=false;}
+      }
+      retry.addEventListener('click',verify);verify();
     }
 
     /* Monta mensagem */
