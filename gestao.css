@@ -3728,3 +3728,30 @@ body.is-balcao .dash-header { display: none !important; }
   .rpt-tabs { gap: 0; }
   .rpt-tab { padding: 8px 12px; font-size: .78rem; }
 }
+
+/* Fit the order panel to mobile widths, including long split IDs and statuses. */
+.main-wrap { min-width:0; }
+.orders-search-wrap,.oc-head-left,.oc-field { min-width:0; }
+.oc-head-left { flex:1; }
+.oc-num { overflow-wrap:anywhere; }
+.oc-badge.st-pending { color:#92400e; background:#fff5db; }
+.oc.st-pending { border-left-color:#f59e0b; }
+.oc-archived-warning { padding:12px 16px; font-size:.85rem; color:#92400e; }
+.oc .sd-box { margin:10px 12px!important; min-width:0; }
+.oc .sd-row { gap:8px; flex-wrap:wrap; }
+.oc .sd-row strong { white-space:nowrap; }
+@media(max-width:600px) {
+ .dash-header { padding:0 10px; gap:5px; }
+ .dash-header .dash-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:1rem; }
+ .dash-header .btn-sound,.dash-header .btn-close-store { flex:none; }
+ .dash-header .dash-user { display:none; }
+ .orders-search-row { gap:6px; }
+ .btn-refresh-orders { padding:9px; flex:none; }
+ .oc-head { flex-wrap:wrap; padding-inline:12px; }
+ .oc-head-left { flex:1 1 145px; }
+ .oc-head .oc-badge { max-width:100%; white-space:normal; text-align:center; }
+ .oc-grid { grid-template-columns:minmax(0,1fr); }
+ .oc-field { border-right:0; }
+ .oc-field:nth-last-child(2) { border-bottom:1px solid var(--border); }
+ .oc-footer-actions { min-width:0; flex-wrap:wrap; }
+}
