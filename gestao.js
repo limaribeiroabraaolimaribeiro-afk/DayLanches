@@ -1833,13 +1833,13 @@ async function checkForNewOrders() {
     const rawOrders = data || [];
     const orders = rawOrders.filter(visibleManagedOrder);
     const previous = new Map(gs.orders.map(o=>[o.id,o]));
-    const changed = rawOrders.some(o=>previous.has(o.id) && (!visibleManagedOrder(o) || JSON.stringify(previous.get(o.id))!==JSON.stringify(o)));
+    const changed = rawOrders.some(o=>visibleManagedOrder(o) ? !previous.has(o.id)||JSON.stringify(previous.get(o.id))!==JSON.stringify(o) : previous.has(o.id));
     const newOnes = gs.seenOrdersInitialized
       ? orders.filter(o=>!o.deleted_at && o.status==='novo' && (!gs.seenOrderIds.has(o.id) || previous.get(o.id)?.status==='aguardando_pagamento'))
       : [];
     const fetchedIds=new Set(rawOrders.map(o=>o.id));
     gs.orders=[...orders,...gs.orders.filter(o=>!fetchedIds.has(o.id))].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,500);
-    if(changed && gs.section==='pedidos')renderOrders();
+    if(changed){updateOrderFilterCounts();if(gs.section==='pedidos')renderOrders();}
 
     if (newOnes.length) {
       newOnes.forEach(o => {
