@@ -2083,7 +2083,7 @@ function splitPaymentDetails(o,controls=false){
   if(!isSplitOrder(o))return '';
   const parts=splitParts(o),pending=splitPending(o),driver=splitReceiptBuckets(o).driver;
   if(!parts.length)return '<div class="oc-field">Pagamento dividido — aguardando dados</div>';
-  return '<div class="sd-box" style="margin:10px 0"><div class="sd-box-title">Pagamento dividido</div>'+
+  return '<div class="sd-box" style="margin:10px 0"><div class="sd-box-title">Pagamento dividido</div>'+(Number(o.split_duplicate_count||0)>0?'<p style="color:var(--danger);font-weight:700;margin:8px 0">Atenção: '+Number(o.split_duplicate_count)+' recebimento(s) online adicional(is). Confira as transações na InfinitePay e faça a conciliação/estorno necessário. Não foram somados novamente ao pedido.</p>':'')+
     parts.map(p=>{
       const status=p.status==='confirmed'?'Recebido':p.status==='cancelled'?'Cancelado':p.status==='refunded'?'Estornado':p.channel==='online'?'Aguardando InfinitePay':'A receber';
       const id=esc(o.id),n=Number(p.part_no),money=fmt(Number(p.amount_cents)/100);
