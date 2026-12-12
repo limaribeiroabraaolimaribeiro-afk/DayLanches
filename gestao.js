@@ -1345,6 +1345,7 @@ function orderCard(o) {
       </div>
 
       ${splitPaymentDetails(o,true)}
+      ${!isSplitOrder(o)&&o.payment_note?paymentNoteHtml(o):''}
       <!-- BADGES EXTRAS -->
       <div class="oc-extra-info">
         ${creator ? `<span class="oc-info-tag"><i class="fas fa-user"></i> ${esc(creator)}</span>` : ''}
@@ -1511,7 +1512,7 @@ async function openOrderDetailModal(orderId) {
   }
   html += `</div>`;
 
-  elid('order-detail-body').innerHTML = splitPaymentDetails(o,true)+html;
+  elid('order-detail-body').innerHTML = splitPaymentDetails(o,true)+(!isSplitOrder(o)?paymentNoteHtml(o):'')+html;
   elid('order-detail-overlay').style.display = 'flex';
   document.body.style.overflow = 'hidden';
 }
@@ -1644,7 +1645,7 @@ function openPayMethodModal(order = null) {
     const splitBtn=elid('pay-modal-split-option'), split=elid('pay-modal-split-form');
     if(splitBtn)splitBtn.hidden=!(order?.order_source==='balcao' && ['balcao','delivery'].includes(order.delivery_type) && Number(order.total)>=0.02 && !isPaidOrder(order) && !order.deleted_at && order.status!=='cancelado');
     if(split)split.hidden=true;
-    elid('pay-split-first').value='pix';elid('pay-split-second').value='cash';elid('pay-split-value').value='';elid('pay-split-holder').value='';elid('pay-split-received').checked=false;
+    elid('pay-split-first').value='pix';elid('pay-split-second').value='cash';elid('pay-split-value').value='';elid('pay-split-holder').value='';elid('pay-split-received').checked=false;elid('pay-split-note').value=order?.payment_note||'';
     const ov = elid('pay-method-overlay');
     ov.style.display = 'flex';
     document.querySelectorAll('.pay-modal-btn').forEach(b => b.classList.remove('active'));
@@ -1669,13 +1670,17 @@ function parsePdvSplitCents(raw){
   const [whole,fraction='']=v.split('.');
   return Number(whole)*100+Number(fraction.padEnd(2,'0'));
 }
+function formatPdvSplitSummary(m1,c1,m2,c2){
+  const labels={pix:'Pix',card:'Cartão',cash:'Dinheiro'};
+  return labels[m1]+' R$ '+fmt(c1/100)+' + '+labels[m2]+' R$ '+fmt(c2/100);
+}
 function readPdvSplitModal(){
   const o=_payModalOrder;
   const total=Math.round(Number(o?.total||0)*100),first=parsePdvSplitCents(elid('pay-split-value').value);
   const m1=elid('pay-split-first').value,m2=elid('pay-split-second').value;
   const hasCash=[m1,m2].includes('cash'),delivery=o?.delivery_type==='delivery',holder=delivery&&hasCash?elid('pay-split-holder').value:'store';
   const valid=Number.isSafeInteger(total)&&Number.isSafeInteger(first)&&first>0&&first<total&&['pix','card','cash'].includes(m1)&&['pix','card','cash'].includes(m2)&&m1!==m2&&['store','driver'].includes(holder)&&(holder!=='driver'||!!o?.driver_id);
-  return {total,first,m1,m2,holder,valid,hasCash,delivery};
+  return {total,first,m1,m2,holder,valid,hasCash,delivery,note:(elid('pay-split-note')?.value||'').trim()};
 }
 function refreshPdvSplitModal(){
   if(_payModalMethod!=='split')return;
@@ -1685,6 +1690,7 @@ function refreshPdvSplitModal(){
   elid('pay-split-holder-wrap').hidden=!(a.delivery&&a.hasCash);
   elid('pay-split-driver-option').disabled=!_payModalOrder?.driver_id;
   elid('pay-split-error').textContent=a.m1===a.m2?'Selecione meios diferentes.':elid('pay-split-value').value&&!(a.first>0&&a.first<a.total)?'Informe um valor maior que zero e menor que o total.':a.holder==='driver'&&!_payModalOrder?.driver_id?'Atribua um entregador antes de confirmar.':'';
+  elid('pay-split-summary').textContent=a.valid?formatPdvSplitSummary(a.m1,a.first,a.m2,a.total-a.first):'Informe os valores das duas parcelas.';
   const btn=elid('pay-modal-confirm'),enabled=a.valid&&elid('pay-split-received').checked;
   btn.disabled=!enabled;btn.classList.toggle('disabled',!enabled);
 }
@@ -1718,10 +1724,10 @@ async function confirmMarkAsPaid(id) {
     if(_pdvPayInFlight.has(id))return;
     _pdvPayInFlight.add(id);
     try{
-      const {data,error}=await getSb().rpc('pdv_confirm_split_payment',{p_order:id,p_total_cents:method.total,p_first_method:method.m1,p_first_cents:method.first,p_second_method:method.m2,p_cash_holder:method.holder});
+      const {data,error}=await getSb().rpc('pdv_confirm_split_with_note',{p_order:id,p_total_cents:method.total,p_first_method:method.m1,p_first_cents:method.first,p_second_method:method.m2,p_cash_holder:method.holder,p_note:method.note||null});
       if(error||data!==true){toast(error?.message||'Não foi possível confirmar as duas parcelas.',true);await loadOrders();return;}
       toast('Pagamento dividido confirmado.');
-      logAuditAction('mark_paid','order',id,existing.order_number,null,{payment_method:'split',first_method:method.m1,first_cents:method.first,second_method:method.m2,second_cents:method.total-method.first,cash_holder:method.holder});
+      logAuditAction('mark_paid','order',id,existing.order_number,null,{payment_method:'split',first_method:method.m1,first_cents:method.first,second_method:method.m2,second_cents:method.total-method.first,cash_holder:method.holder,payment_note:method.note||null});
       await loadOrders();if(pdv.initialized){pdvRenderMesas();pdvExitTableViewIfStale();}
     }catch(e){toast('Não foi possível confirmar. Atualize o pedido antes de repetir.',true);await loadOrders();}
     finally{_pdvPayInFlight.delete(id);}
@@ -2075,6 +2081,7 @@ function buildReceiptBlock(o) {
 
     html += `<hr class="rc-sep">`;
     if (showPayMethod) html += `<div class="rc-status">FORMA DE PAGAMENTO: ${esc(getPaymentLabel(o).toUpperCase())}</div>`;
+    if(o.payment_note) html+=`<div><span class="rc-lbl">Obs. pagamento${!isPaidOrder(o)&&!isSplitOrder(o)?' (previsto)':''}</span><br>${esc(o.payment_note)}</div>`;
 
     if (o.notes) html += `<div style="margin-top:3px"><span class="rc-lbl">Observação</span><br><span style="font-size:11px">${esc(o.notes)}</span></div>`;
 
@@ -2092,6 +2099,7 @@ function buildReceiptBlock(o) {
 
     html += `<hr class="rc-sep">`;
     if (showPayMethod) html += `<div class="rc-status">FORMA DE PAGAMENTO: ${esc(getPaymentLabel(o).toUpperCase())}</div>`;
+    if(o.payment_note) html+=`<div><span class="rc-lbl">Obs. pagamento${!isPaidOrder(o)&&!isSplitOrder(o)?' (previsto)':''}</span><br>${esc(o.payment_note)}</div>`;
 
     html += `<hr class="rc-sep">
   <div class="rc-lbl">Itens</div>
@@ -2151,6 +2159,9 @@ function paymentMatches(o,filter){
   }
   return filter==='online'?isOnlinePayment(o)&&!['pix_loja','cartao_maquininha'].includes(o.payment_method):o.payment_method===filter;
 }
+function paymentNoteHtml(o){
+  return o.payment_note?'<div class="payment-note-display"><strong>Observação do pagamento'+(!isPaidOrder(o)&&!isSplitOrder(o)?' (prevista)':'')+'</strong><span>'+esc(o.payment_note)+'</span></div>':'';
+}
 function splitPaymentDetails(o,controls=false){
   if(!isSplitOrder(o))return '';
   const parts=splitParts(o),pending=splitPending(o),driver=splitReceiptBuckets(o).driver;
@@ -2165,7 +2176,7 @@ function splitPaymentDetails(o,controls=false){
       return '<div class="sd-row"><span class="sd-label">'+esc(splitPartLabel(p))+' · '+esc(status)+(p.collected_by_driver?(p.remitted_at?' · Repassado':' · Com entregador'):'')+'</span><strong>R$ '+money+'</strong></div>'+action;
     }).join('')+'<div class="sd-row"><span>Confirmado</span><strong>R$ '+fmt(splitPaid(o))+'</strong></div>'+
     '<div class="sd-row"><span>Saldo do cliente</span><strong>R$ '+fmt(pending)+'</strong></div>'+
-    (driver>0?'<div class="sd-row"><span>Dinheiro a repassar pelo entregador</span><strong>R$ '+fmt(driver)+'</strong></div>':'')+'</div>';
+    (driver>0?'<div class="sd-row"><span>Dinheiro a repassar pelo entregador</span><strong>R$ '+fmt(driver)+'</strong></div>':'')+paymentNoteHtml(o)+'</div>';
 }
 async function confirmSplitPart(id,n){
   const o=gs.orders.find(x=>x.id===id),p=splitParts(o).find(x=>Number(x.part_no)===Number(n));
@@ -6341,6 +6352,7 @@ function refreshPdvDeliverySplit(){
   wrap.hidden=!active;if(!active)return;
   const total=pdv.cart.reduce((s,i)=>s+i.total,0)+pdvGetDeliveryFee(),a=readPdvDeliverySplit(total);
   elid('pdv-split-rest').textContent='R$ '+fmt((a.valid?a.cents-a.first:Math.max(0,a.cents))/100);
+  elid('pdv-split-summary').textContent=a.valid?formatPdvSplitSummary(a.m1,a.first,a.m2,a.cents-a.first):'Informe os valores das duas parcelas.';
   elid('pdv-split-error').textContent=a.m1===a.m2?'Selecione dois meios diferentes.':elid('pdv-split-value').value&&!a.valid?'Confira o valor da primeira parcela.':'';
 }
 window.refreshPdvDeliverySplit=refreshPdvDeliverySplit;
@@ -6446,7 +6458,7 @@ async function pdvClearCart() {
     if (!confirmed) return;
   }
   pdv.cart = [];
-  ['pdv-customer-name', 'pdv-notes', 'pdv-customer-phone', 'pdv-delivery-fee']
+  ['pdv-customer-name', 'pdv-notes', 'pdv-payment-note', 'pdv-customer-phone', 'pdv-delivery-fee']
     .forEach(id => { const el = elid(id); if (el) el.value = ''; });
   pdvSetOrderType('balcao');
 }
@@ -6522,6 +6534,7 @@ async function pdvSave() {
     total: total,
     items: orderItems,
     notes: notes || null,
+    payment_note: (elid('pdv-payment-note')?.value||'').trim()||null,
     order_source: 'balcao',
     table_number: isDelivery ? null : pdv.tableNumber,
     customer_address_text: null,
@@ -6577,7 +6590,7 @@ async function pdvSave() {
     logAuditAction('create_order', 'order', data.id, `#${orderNumber}`, null, { table: pdv.tableNumber, deliveryType: orderData.delivery_type, total });
 
     pdv.cart = [];
-    ['pdv-customer-name', 'pdv-notes', 'pdv-customer-phone', 'pdv-delivery-fee']
+    ['pdv-customer-name', 'pdv-notes', 'pdv-payment-note', 'pdv-customer-phone', 'pdv-delivery-fee']
       .forEach(id => { const el = elid(id); if (el) el.value = ''; });
     pdvSetOrderType('balcao');
 
@@ -6727,6 +6740,7 @@ function pdvRenderTableView() {
       <div class="pdv-tv-meta-row"><i class="fas fa-user"></i> ${esc(order.customer_name || 'Cliente balcão')}</div>
       <div class="pdv-tv-meta-row"><i class="fas fa-clock"></i> Aberta às ${opened}</div>
       ${order.notes ? `<div class="pdv-tv-meta-row"><i class="fas fa-note-sticky"></i> ${esc(order.notes)}</div>` : ''}
+      ${order.payment_note?`<div class="pdv-tv-meta-row"><i class="fas fa-wallet"></i> Pagamento previsto: ${esc(order.payment_note)}</div>`:''}
     `;
   }
 
