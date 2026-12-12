@@ -3772,3 +3772,5 @@ body.is-balcao .dash-header { display: none !important; }
 .pdv-split-ack input { accent-color:var(--primary); flex:none; width:18px; height:18px; }
 #pay-split-error { font-size:.75rem; color:var(--danger); margin:0; }
 #pay-split-error:empty { display:none; }
+
+#pdv-split-plan[hidden]{display:none!important}.pdv-delivery-split-btn{grid-column:1/-1;flex-direction:row!important;justify-content:center}#pdv-split-error{color:var(--danger);font-size:.75rem}#pdv-split-error:empty{display:none}.pdv-split-help{color:var(--text-med);font-size:.75rem}
