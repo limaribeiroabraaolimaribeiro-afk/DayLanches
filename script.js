@@ -611,21 +611,24 @@ const DELIVERY_ROUTE_FACTOR_FALLBACK = 1.4; /* Haversine é linha reta; fator es
    cálculo antigo por R$/km, que não reflete o preço real cobrado pela
    loja). distanceKm já deve vir ajustado pelo fator de rota -- aqui só
    aplica a tabela sobre o km arredondado para cima (1,1km conta como
-   mesa 2km, 8,1km conta como 9km, etc). Acima de 15km não existe valor
+   2km, 8,1km conta como 9km, etc). Acima de 16km não existe valor
    automático: retorna null para sinalizar "fora da tabela, consultar a
    loja" -- nunca cobrar por extrapolação. */
 function getDeliveryFeeByDistanceTable(distanceKm) {
   const km = Math.ceil(distanceKm);
-  if (km <= 2)  return 5;
-  if (km === 3) return 8;
-  if (km === 4) return 10;
-  if (km === 5) return 12;
-  if (km === 6) return 15;
-  if (km === 7) return 17;
+  if (km <= 2)  return 8;
+  if (km === 3) return 10;
+  if (km === 4) return 12;
+  if (km === 5) return 14;
+  if (km === 6) return 17;
+  if (km === 7) return 19;
   if (km === 8) return 20;
-  if (km <= 11) return 25;
-  if (km <= 15) return 30;
-  return null; /* acima de 15km */
+  if (km === 9) return 25;
+  if (km <= 11) return 28;
+  if (km === 12) return 30;
+  if (km <= 15) return 32;
+  if (km === 16) return 35;
+  return null; /* acima de 16km */
 }
 
 /* ──────────────────────────────────────────
@@ -733,7 +736,7 @@ function calculateDeliveryFeeByKm() {
 
   state.geo.straightDistanceKm  = rawDistanceKm;
   state.geo.distanceKm          = estimatedDistanceKm;
-  /* true quando a distância passa da última faixa da tabela (>15km) --
+  /* true quando a distância passa da última faixa da tabela (>16km) --
      não existe valor automático correto pra cobrar nesse caso. */
   state.geo.deliveryOutOfRange  = freight === null;
 
@@ -751,9 +754,9 @@ const STORE_WHATSAPP = "5547991559926";
 // Trocar pela chave PIX real da loja (celular, CPF, email ou chave aleatória)
 const PIX_KEY = "47997483342";
 
-/* Acima de 15km a tabela de frete não tem valor -- nunca calcular
+/* Acima de 16km a tabela de frete não tem valor -- nunca calcular
    automaticamente nesse caso, só orientar a falar com a loja. */
-const DELIVERY_OUT_OF_RANGE_MESSAGE = 'Para entregas acima de 15 km, consulte a taxa pelo WhatsApp.';
+const DELIVERY_OUT_OF_RANGE_MESSAGE = 'Para entregas acima de 16 km, consulte a taxa pelo WhatsApp.';
 
 /* ──────────────────────────────────────────
    3. NAVEGAÇÃO
