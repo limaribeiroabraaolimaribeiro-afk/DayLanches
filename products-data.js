@@ -437,7 +437,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Heineken',
     desc: 'Cerveja Heineken 330ml gelada',
     price: 12.00,
-    img: 'https://jamaicagetawaytravels.com/wp-content/uploads/2020/06/Heineken.jpg',
+    img: 'https://daylanches.com.br/images/heineken-330ml-gelada.jpg',
     badges: ['mais'],
   },
   {
