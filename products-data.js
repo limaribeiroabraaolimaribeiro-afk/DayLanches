@@ -210,7 +210,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Big Bacon',
     desc: 'Hambúrguer artesanal com bacon crocante, queijo e molho especial',
     price: 40.00,
-    img: 'https://www.fullerssugarhouse.com/wp-content/uploads/2021/08/maplebaconburger.jpg',
+    img: 'https://daylanches.com.br/images/big-bacon-ilustrativo.jpg',
     badges: [],
   },
   /* ── HOT DOGS ── */
@@ -260,7 +260,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Fritas 500g',
     desc: 'Porção de batata frita crocante e dourada',
     price: 32.00,
-    img: 'https://www.cenariomt.com.br/wp-content/uploads/2023/04/como-fazer-batata-frita-na-airfryer-1024x576.jpg',
+    img: 'https://daylanches.com.br/images/fritas-500g-ilustrativa.jpg',
     badges: ['mais'],
   },
   {
@@ -357,7 +357,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Coca-Cola 600ml',
     desc: 'Coca-Cola garrafa 600ml gelada',
     price: 9.00,
-    img: 'https://tse3.mm.bing.net/th/id/OIP.AvYbB6jhJxGC_SCus4CpwwHaHa?w=2847&h=2847&rs=1&pid=ImgDetMain&o=7&rm=3',
+    img: 'https://daylanches.com.br/images/coca-cola-600ml-gelada.jpg',
     badges: [],
   },
   {
@@ -397,7 +397,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Kaiser',
     desc: 'Cerveja Kaiser lata 350ml gelada',
     price: 6.00,
-    img: 'https://cdn.irmaospatrocinio.com.br/img/p/1/6/8/9/5/4/168954-thickbox_default.jpg',
+    img: 'https://daylanches.com.br/images/kaiser-350ml-gelada.jpg',
     badges: [],
   },
   {
@@ -421,7 +421,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Skol Lata',
     desc: 'Cerveja Skol lata 350ml gelada',
     price: 7.00,
-    img: 'https://a-static.mlcdn.com.br/800x560/cerveja-skol-lata-caixa-com-12/bartropical/9479d15413fb11ed853c4201ac185079/dd3eccaf4fa30803d455dd28510aad07.jpg',
+    img: 'https://daylanches.com.br/images/skol-350ml-gelada.jpg',
     badges: [],
   },
   {
