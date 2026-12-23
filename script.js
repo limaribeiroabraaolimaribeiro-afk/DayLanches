@@ -318,7 +318,7 @@ const PRODUCTS = [
     name: 'Coca-Cola 2 Litros',
     desc: 'Gelada, perfeita para acompanhar seu pedido',
     price: 16.00,
-    img: 'https://andinacocacola.vtexassets.com/arquivos/ids/158758-800-auto?aspect=true&height=auto&v=639156020671730000&width=800',
+    img: 'https://daylanches.com.br/images/coca-cola-2l-gelada.jpg',
     badges: [],
   },
   {
@@ -2956,8 +2956,9 @@ function initCarousel() {
 
 function buildCarouselSlide(p) {
   const cat     = p.cat || CAROUSEL_CAT_MAP[p.localId] || CAROUSEL_CAT_MAP[p.id] || 'all';
-  const imgHTML = p.img
-    ? `<img class="slide-banner-img" src="${p.img}" alt="${p.name}" loading="eager">`
+  const bannerImg = p.img === "https://daylanches.com.br/images/coca-cola-2l-gelada.jpg" ? "https://daylanches.com.br/images/coca-cola-2l-banner.jpg" : p.img;
+  const imgHTML = bannerImg
+    ? `<img class="slide-banner-img" src="${bannerImg}" alt="${p.name}" loading="eager">`
     : `<div class="slide-banner-placeholder"><i class="fas ${p.fallbackIcon || 'fa-utensils'}"></i></div>`;
 
   return `
