@@ -309,7 +309,7 @@ window.PRODUCTS_LOCAL = [
     name: 'Coca-Cola 2 Litros',
     desc: 'Gelada, perfeita para acompanhar seu pedido',
     price: 16.00,
-    img: 'https://andinacocacola.vtexassets.com/arquivos/ids/158758-800-auto?aspect=true&height=auto&v=639156020671730000&width=800',
+    img: 'https://daylanches.com.br/images/coca-cola-2l-gelada.jpg',
     badges: [],
   },
   {
