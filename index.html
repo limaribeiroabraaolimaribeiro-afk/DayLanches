@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <!-- Tema visual sazonal: ativado apenas até o fim de 25/12 em Brasília. -->
   <script>
 (function () {
@@ -29,7 +29,7 @@
 })();
   </script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lobster&display=swap">
-  <link rel="stylesheet" href="christmas-2026.css?v=4">
+  <link rel="stylesheet" href="christmas-2026.css?v=5">
 </head>
 <body>
 <div id="app">
@@ -91,17 +91,17 @@
 
         <div class="cats-scroll-wrap">
           <div class="cats-scroll" id="cats-scroll">
-            <button class="cat-chip active" onclick="filterCat('all', this)"><i class="fas fa-th-large"></i> Todos</button>
-            <button class="cat-chip" onclick="filterCat('acai', this)">🍇 Açaí</button>
-            <button class="cat-chip" onclick="filterCat('artesanais', this)">🥩 Artesanais</button>
-            <button class="cat-chip" onclick="filterCat('combos', this)">🎁 Combos</button>
-            <button class="cat-chip" onclick="filterCat('porcoes', this)">🍟 Porções</button>
-            <button class="cat-chip" onclick="filterCat('hamburguer', this)">🍔 Hambúrguer</button>
-            <button class="cat-chip" onclick="filterCat('hotdog', this)">🌭 Hot Dogs</button>
-            <button class="cat-chip" onclick="filterCat('bebidas', this)">🥤 Bebidas</button>
-            <button class="cat-chip" onclick="filterCat('conveniencia', this)">🏪 Conveniência</button>
-            <button class="cat-chip" onclick="filterCat('salgadinhos', this)">🥨 Salgadinhos</button>
-            <button class="cat-chip" onclick="filterCat('adicionais', this)">🍬 Adicionais</button>
+            <button class="cat-chip active" data-category="all" aria-pressed="true" onclick="filterCat('all')"><i class="fas fa-th-large"></i> Todos</button>
+            <button class="cat-chip" data-category="acai" aria-pressed="false" hidden onclick="filterCat('acai')">🍇 Açaí</button>
+            <button class="cat-chip" data-category="artesanais" aria-pressed="false" hidden onclick="filterCat('artesanais')">🥩 Artesanais</button>
+            <button class="cat-chip" data-category="combos" aria-pressed="false" hidden onclick="filterCat('combos')">🎁 Combos</button>
+            <button class="cat-chip" data-category="porcoes" aria-pressed="false" hidden onclick="filterCat('porcoes')">🍟 Porções</button>
+            <button class="cat-chip" data-category="hamburguer" aria-pressed="false" hidden onclick="filterCat('hamburguer')">🍔 Hambúrguer</button>
+            <button class="cat-chip" data-category="hotdog" aria-pressed="false" hidden onclick="filterCat('hotdog')">🌭 Hot Dogs</button>
+            <button class="cat-chip" data-category="bebidas" aria-pressed="false" hidden onclick="filterCat('bebidas')">🥤 Bebidas</button>
+            <button class="cat-chip" data-category="conveniencia" aria-pressed="false" hidden onclick="filterCat('conveniencia')">🏪 Conveniência</button>
+            <button class="cat-chip" data-category="salgadinhos" aria-pressed="false" hidden onclick="filterCat('salgadinhos')">🥨 Salgadinhos</button>
+            <button class="cat-chip" data-category="adicionais" aria-pressed="false" hidden onclick="filterCat('adicionais')">🍬 Adicionais</button>
           </div>
         </div>
 
@@ -551,19 +551,19 @@
     <!-- Estado inicial: categorias + histórico + sugestões -->
     <div class="sp-body" id="sp-body">
 
-      <div class="sp-section">
+      <div class="sp-section" id="sp-categories-section" hidden>
         <h3 class="sp-title">Categorias</h3>
         <div class="sp-chips">
-          <button class="sp-chip" onclick="searchGoCategory('acai')">🍇 Açaí</button>
-          <button class="sp-chip" onclick="searchGoCategory('hamburguer')">🍔 Hambúrguer</button>
-          <button class="sp-chip" onclick="searchGoCategory('hotdog')">🌭 Hot Dogs</button>
-          <button class="sp-chip" onclick="searchGoCategory('porcoes')">🍟 Porções</button>
-          <button class="sp-chip" onclick="searchGoCategory('bebidas')">🥤 Bebidas</button>
-          <button class="sp-chip" onclick="searchGoCategory('conveniencia')">🏪 Conveniência</button>
-          <button class="sp-chip" onclick="searchGoCategory('combos')">🎁 Combos</button>
-          <button class="sp-chip" onclick="searchGoCategory('artesanais')">🥩 Artesanais</button>
-          <button class="sp-chip" onclick="searchGoCategory('salgadinhos')">🥨 Salgadinhos</button>
-          <button class="sp-chip" onclick="searchGoCategory('adicionais')">🍬 Adicionais</button>
+          <button class="sp-chip" data-category="acai" hidden onclick="searchGoCategory('acai')">🍇 Açaí</button>
+          <button class="sp-chip" data-category="hamburguer" hidden onclick="searchGoCategory('hamburguer')">🍔 Hambúrguer</button>
+          <button class="sp-chip" data-category="hotdog" hidden onclick="searchGoCategory('hotdog')">🌭 Hot Dogs</button>
+          <button class="sp-chip" data-category="porcoes" hidden onclick="searchGoCategory('porcoes')">🍟 Porções</button>
+          <button class="sp-chip" data-category="bebidas" hidden onclick="searchGoCategory('bebidas')">🥤 Bebidas</button>
+          <button class="sp-chip" data-category="conveniencia" hidden onclick="searchGoCategory('conveniencia')">🏪 Conveniência</button>
+          <button class="sp-chip" data-category="combos" hidden onclick="searchGoCategory('combos')">🎁 Combos</button>
+          <button class="sp-chip" data-category="artesanais" hidden onclick="searchGoCategory('artesanais')">🥩 Artesanais</button>
+          <button class="sp-chip" data-category="salgadinhos" hidden onclick="searchGoCategory('salgadinhos')">🥨 Salgadinhos</button>
+          <button class="sp-chip" data-category="adicionais" hidden onclick="searchGoCategory('adicionais')">🍬 Adicionais</button>
         </div>
       </div>
 
@@ -675,7 +675,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=6"></script>
 <script src="products-data.js?v=9"></script>
-<script src="script.js?v=32"></script>
+<script src="script.js?v=33"></script>
 <script src="split-payments.js?v=6"></script>
 </body>
 </html>
