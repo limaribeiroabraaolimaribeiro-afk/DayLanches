@@ -492,11 +492,11 @@ const PRODUCTS = [
   },
 ];
 
-/* Lista ativa: Supabase quando carregado, senão fallback local */
-let PRODUCTS_DATA = [];
+/* null = ainda não carregado; [] = catálogo confirmado sem produtos ativos. */
+let PRODUCTS_DATA = null;
 
 function getProductsList() {
-  return PRODUCTS_DATA.length ? PRODUCTS_DATA : (window.PRODUCTS_LOCAL || PRODUCTS);
+  return PRODUCTS_DATA ?? (window.PRODUCTS_LOCAL || PRODUCTS);
 }
 
 /* Busca por UUID, localId (id numérico antigo) ou slug */
@@ -662,7 +662,7 @@ async function loadProductsFromDatabase() {
       console.error('Erro ao carregar produtos do Supabase:', error);
       return;
     }
-    if (data && data.length > 0) {
+    if (Array.isArray(data) && data.length > 0) {
       /* Descobrir quais produtos têm grupos de opções ativos */
       const productIds = data.map(p => p.id);
       let withOptions = new Set();
@@ -694,8 +694,9 @@ async function loadProductsFromDatabase() {
         deliveryAvailable: p.delivery_available !== false,
       }));
       console.log('Produtos carregados do Supabase:', PRODUCTS_DATA.length);
-    } else {
-      console.warn('Supabase vazio. Usando produtos locais.');
+    } else if (Array.isArray(data)) {
+      PRODUCTS_DATA = [];
+      console.log('Nenhum produto ativo no Supabase.');
     }
   } catch(err) {
     console.error('Falha ao carregar produtos:', err);
@@ -1488,7 +1489,26 @@ function updateCartBar() {
 /* ──────────────────────────────────────────
    6. RENDERIZAÇÃO DOS PRODUTOS
 ────────────────────────────────────────── */
+/* Mantém os filtros coerentes com os produtos que realmente aparecem no cardápio. */
+function syncCatalogCategories(products) {
+  const available = new Set(products.filter(p => !p.isAddon).map(p => p.cat));
+  if (state.cat !== 'all' && !available.has(state.cat)) state.cat = 'all';
+  document.querySelectorAll('.cat-chip, .sp-chip').forEach(chip => {
+    const cat = chip.dataset.category || chip.getAttribute('onclick')?.match(/(?:filterCat|searchGoCategory)\('([^']+)'/)?.[1];
+    if (!cat) return;
+    chip.hidden = cat !== 'all' && !available.has(cat);
+    if (chip.classList.contains('cat-chip')) {
+      chip.classList.toggle('active', cat === state.cat);
+      chip.setAttribute('aria-pressed', String(cat === state.cat));
+    }
+  });
+  const searchCategories = document.getElementById('sp-categories-section');
+  if (searchCategories) searchCategories.hidden = !searchCategories.querySelector('.sp-chip:not([hidden])');
+}
+
 function renderProducts() {
+  const products = getProductsList();
+  syncCatalogCategories(products);
   const grid  = document.getElementById('products-grid');
   const empty = document.getElementById('empty-state');
   const title = document.getElementById('section-title');
@@ -1508,7 +1528,7 @@ function renderProducts() {
   };
 
   const q = state.search.toLowerCase().trim();
-  const filtered = getProductsList().filter(p => {
+  const filtered = products.filter(p => {
     if (p.isAddon) return false;
     const matchCat    = state.cat === 'all' || p.cat === state.cat;
     const matchSearch = !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q);
@@ -1620,10 +1640,8 @@ function refreshProductCard(id) {
 /* ──────────────────────────────────────────
    7. FILTROS E BUSCA
 ────────────────────────────────────────── */
-function filterCat(cat, btn) {
+function filterCat(cat) {
   state.cat = cat;
-  document.querySelectorAll('.cat-chip').forEach(c => c.classList.remove('active'));
-  btn.classList.add('active');
   renderProducts();
 }
 
@@ -2854,9 +2872,6 @@ function searchGoCategory(cat) {
   setTimeout(() => {
     state.cat    = cat;
     state.search = '';
-    document.querySelectorAll('.cat-chip').forEach(c =>
-      c.classList.toggle('active', !!c.getAttribute('onclick')?.includes(`'${cat}'`))
-    );
     const sinp = el('search-input');
     if (sinp) sinp.value = '';
     renderProducts();
@@ -3036,11 +3051,6 @@ function setupCarouselTouch() {
 function scrollToCategory(cat, productId) {
   state.cat    = cat;
   state.search = '';
-
-  document.querySelectorAll('.cat-chip').forEach(chip => {
-    const matches = chip.getAttribute('onclick')?.includes(`'${cat}'`);
-    chip.classList.toggle('active', !!matches);
-  });
 
   const searchEl = el('search-input');
   if (searchEl) searchEl.value = '';
