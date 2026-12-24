@@ -971,6 +971,9 @@ a { text-decoration: none; color: inherit; }
   box-shadow: 0 2px 8px rgba(255,107,0,.3);
 }
 
+/* Filtros indisponíveis não devem ocupar espaço nem receber foco. */
+.cat-chip[hidden], .sp-chip[hidden], #sp-categories-section[hidden] { display: none !important; }
+
 /* Products section */
 .products-section { padding: 20px 16px 0; }
 .section-title {
